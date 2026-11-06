@@ -1,5 +1,6 @@
 __pycache__/
 .ruff_cache/
+.pytest_cache/
 .venv/
 server.log
 .test-artifacts/
@@ -7,6 +8,13 @@ server.log
 build/
 dist/
 release/
+
+# atomic-save temp files (main.py writes <destination>.tmp beside the target:
+# scripts/<name>.py, scripts/scenarios/<name>.scenario.json,
+# scripts/designs/<name>.discordv2proj.json; bots/* is already ignored)
+scripts/*.py.tmp
+scripts/scenarios/*.json.tmp
+scripts/designs/*.json.tmp
 
 # local bot workspaces: real bots carry live tokens and local databases —
 # never commit them (the tracked demo_bot sample stays)

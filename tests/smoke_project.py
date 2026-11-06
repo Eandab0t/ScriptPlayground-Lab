@@ -1,4 +1,9 @@
-"""Smoke: boot E_XPV6 fully offline and dispatch a real slash command."""
+"""Smoke: boot a bot workspace fully offline and dispatch a real slash command.
+
+Usage: python -X utf8 -m tests.smoke_project [workspace-name]
+Defaults to the tracked sample (bots/showcase_bot); pass a name only for your
+own workspaces.
+"""
 import asyncio
 import logging
 import sys
@@ -26,7 +31,7 @@ def dump_events(session) -> None:
 async def main() -> None:
     import playground as pg
 
-    name = sys.argv[1] if len(sys.argv) > 1 else "E_XPV6"
+    name = sys.argv[1] if len(sys.argv) > 1 else "showcase_bot"
     session = pg.Session("smoke")
     workspace = Path(__file__).resolve().parent.parent / "bots" / name
     try:

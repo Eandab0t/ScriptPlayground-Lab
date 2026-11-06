@@ -3,11 +3,14 @@
 Run: python -X utf8 -m pytest tests/test_project_runtime.py -x -q
 No network is touched; live tokens are scrubbed before any code runs.
 
-Three tests boot a real bot project out of ``bots/``. That directory is
-gitignored (real projects carry live tokens), so those tests skip on a checkout
-without them and run everywhere else. The rest use synthetic projects.
+Three tests can boot a real bot project out of ``bots/``. That directory is
+gitignored user data, so those tests only run when
+SCRIPTPLAYGROUND_WORKSPACE_TESTS=1 is set explicitly AND the workspace exists;
+they are skipped in every automated and everyday local run. The rest use
+synthetic projects.
 """
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -26,17 +29,22 @@ def _session() -> pg.Session:
 def _needs_workspace(name: str):
     """Skip gate for the tests that boot a real project out of ``bots/``.
 
-    These are the only fixtures here that are not self-contained, and
-    ``bots/*`` is gitignored so a fresh checkout only carries the two tracked
-    samples. Without the gate the failure is a FileNotFoundError on the folder,
-    which reads like a broken test rather than a missing fixture.
+    ``bots/*`` is gitignored user data: real projects, real tokens. These
+    tests never run unless SCRIPTPLAYGROUND_WORKSPACE_TESTS=1 is set
+    explicitly, so CI and everyday local runs never boot a developer's real
+    bots. The tracked sample (bots/showcase_bot) is covered by the walk
+    (npm run walk) instead.
     """
+    opted_in = os.environ.get("SCRIPTPLAYGROUND_WORKSPACE_TESTS") == "1"
     present = (BOTS / name).is_dir() and any(
         (BOTS / name / entry).is_file() for entry in ("bot.py", "main.py")
     )
+    reason = f"bots/{name} workspace tests are opt-in: set SCRIPTPLAYGROUND_WORKSPACE_TESTS=1"
+    if not present:
+        reason += f" (bots/{name} is not in this checkout)"
     return pytest.mark.skipif(
-        not present,
-        reason=f"bots/{name} is not in this checkout (bots/* is gitignored: it holds live tokens)",
+        not (opted_in and present),
+        reason=reason,
     )
 
 
