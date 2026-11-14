@@ -1182,8 +1182,13 @@ class ProjectTransport:
     def _put_application_commands(self, match, payload, params):
         body = payload if isinstance(payload, list) else []
         base = 10_000_000_000_000_000_000
-        registered = [dict(item, id=str(base + index), application_id=str(BOT_ID))
-                      for index, item in enumerate(body)]
+        registered = []
+        for index, item in enumerate(body):
+            entry = dict(item, id=str(base + index), application_id=str(BOT_ID))
+            # Context menus omit description in the request, but the real API
+            # always returns it; AppCommand parsing requires it.
+            entry.setdefault("description", "")
+            registered.append(entry)
         self.runtime._synced_commands = registered
         names = [item.get("name") for item in body]
         self.session.log("⌨️", f"tree.sync registered {len(registered)} slash command(s)", kind="event",
@@ -2376,7 +2381,9 @@ class ProjectRuntime:
         out: dict[str, dict] = {}
         if tree is None:
             return out
-        for command in tree.get_commands():
+        for command in tree.get_commands(type=discord.AppCommandType.chat_input):
+            # Context menus have no .parameters and no slash-palette dispatch;
+            # they are Compatibility-Surface-out-of-scope.
             params = []
             for parameter in command.parameters:
                 choices = [[choice.name, choice.value] for choice in (parameter.choices or [])]

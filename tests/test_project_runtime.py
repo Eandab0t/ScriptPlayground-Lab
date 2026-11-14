@@ -77,6 +77,52 @@ async def _noop_runtime() -> "bot_runtime.ProjectRuntime":
     return runtime
 
 
+def test_context_menu_sync_boots_and_palette_hides_context_menus():
+    """A public example (discord.py app_commands/basic) registers a CommandTree,
+    syncs to a guild, and defines context menus. Regression: the mock sync
+    response once lacked `description` (KeyError on boot) and the command
+    palette once crashed on ContextMenu.parameters."""
+
+    async def run():
+        session = _session()
+        project = Path(bot_runtime._SANDBOX_ROOT) / "pytest-context-menu-bot"
+        project.mkdir(parents=True, exist_ok=True)
+        (project / "main.py").write_text(
+            "import discord\n"
+            "from discord import app_commands\n"
+            "MY_GUILD = discord.Object(id=0)\n"
+            "class MyClient(discord.Client):\n"
+            "    def __init__(self, *, intents):\n"
+            "        super().__init__(intents=intents)\n"
+            "        self.tree = app_commands.CommandTree(self)\n"
+            "    async def setup_hook(self):\n"
+            "        self.tree.copy_global_to(guild=MY_GUILD)\n"
+            "        await self.tree.sync(guild=MY_GUILD)\n"
+            "intents = discord.Intents.default()\n"
+            "client = MyClient(intents=intents)\n"
+            "@client.tree.command()\n"
+            "async def hello(interaction: discord.Interaction):\n"
+            "    await interaction.response.send_message(f'Hi, {interaction.user.mention}')\n"
+            "@client.tree.context_menu(name='Show Join Date')\n"
+            "async def show_join_date(interaction: discord.Interaction, member: discord.Member):\n"
+            "    await interaction.response.send_message(f'{member} joined')\n"
+            "async def main():\n"
+            "    async with client as c:\n"
+            "        await c.start('offline-simulated-token')\n",
+            encoding="utf-8",
+        )
+        runtime = await asyncio.wait_for(bot_runtime.run_project(session, project), timeout=60)
+        try:
+            assert runtime.bot.is_ready()
+            payload = runtime.commands_payload()
+            assert "hello" in payload
+            assert "Show Join Date" not in payload  # context menus stay out of the palette
+        finally:
+            await runtime.shutdown()
+
+    asyncio.run(run())
+
+
 @pytest.mark.timeout(120)
 def test_mini_bot_boot_and_command():
     async def run():
