@@ -14,7 +14,7 @@ a = Analysis(
         (str(root / "assets"), "assets"),
         (str(root / "node_shim"), "node_shim"),
     ],
-    hiddenimports=["bot_runtime", "scriptplayground.runtime.sandbox"],
+    hiddenimports=["bot_runtime", "scriptplayground.runtime.sandbox", "scriptplayground.components.schema"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

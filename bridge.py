@@ -14,22 +14,23 @@ from __future__ import annotations
 import json
 
 from project_state import validate_project
+from scriptplayground.components.schema import (
+    ACTION_ROW,
+    BUTTON,
+    CHANNEL_TYPES,
+    CONTAINER,
+    FILE,
+    MEDIA_GALLERY,
+    SECTION,
+    SEPARATOR,
+    TEXT_DISPLAY,
+    THUMBNAIL,
+)
 
 BUTTON_STYLES = {1: "primary", 2: "secondary", 3: "success", 4: "danger", 5: "link"}
 
 SELECT_CLASSES = {3: "Select", 5: "UserSelect", 6: "RoleSelect", 7: "MentionableSelect", 8: "ChannelSelect"}
-
-CHANNEL_TYPES = {
-    0: "text", 1: "private", 2: "voice", 3: "group", 4: "category", 5: "news",
-    10: "news_thread", 11: "public_thread", 12: "private_thread", 13: "stage_voice",
-    15: "forum", 16: "media",
-}
-
 SEPARATOR_SPACING = {1: "small", 2: "large"}
-
-# Component type ids (the schema is the contract — do not renumber)
-ACTION_ROW, BUTTON = 1, 2
-SECTION, TEXT_DISPLAY, THUMBNAIL, MEDIA_GALLERY, FILE, SEPARATOR, CONTAINER = 9, 10, 11, 12, 13, 14, 17
 
 
 def _ind(depth: int) -> str:
