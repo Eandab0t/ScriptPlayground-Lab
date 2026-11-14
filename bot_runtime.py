@@ -52,6 +52,13 @@ from discord.http import HTTPClient, Route
 
 import playground as pg
 from playground import MockRole
+from scriptplayground.runtime.sandbox import (
+    PLACEHOLDER_TOKEN,
+    TOKEN_KEYS,
+    copy_workspace,
+    ensure_placeholder_tokens,
+    scrub_secret_text,
+)
 
 log = logging.getLogger(__name__)
 
@@ -62,14 +69,9 @@ GUILD_ID = pg.GUILD_ID
 CHANNEL_ID = pg.CHANNEL_ID
 MEMBER_IDS = pg.MEMBER_IDS
 
-_PLACEHOLDER_TOKEN = "offline-simulated-token"
-_TOKEN_KEYS = ("DISCORD_TOKEN", "BOT_TOKEN", "DISCORD_BOT_TOKEN", "TOKEN")
-_SECRET_NAMES = {".env"}
-# Source-ish text files get the token scrub; binaries (.db, images) are copied as-is.
-_TEXT_SUFFIXES = {".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".json", ".txt", ".md",
-                  ".yaml", ".yml", ".toml", ".cfg", ".ini", ".sh", ".bat", ".ps1",
-                  ".html", ".css", ".env", ".example"}
-_SKIP_DIRS = {"__pycache__", ".git", "node_modules", "browser-profile", ".venv", "venv", "backups"}
+_PLACEHOLDER_TOKEN = PLACEHOLDER_TOKEN
+_TOKEN_KEYS = TOKEN_KEYS
+_scrub_secret_text = scrub_secret_text
 _SANDBOX_ROOT = Path(
     os.getenv("SCRIPTPLAYGROUND_SANDBOX", Path(tempfile.gettempdir()) / "scriptplayground-sandbox")
 )
@@ -312,62 +314,12 @@ def _ensure_patches() -> None:
 # ------------------------------------------------------------- sandbox copy
 
 
-def _scrub_secret_text(text: str) -> str:
-    """Neutralize token values while keeping the surrounding syntax valid."""
-    keys = "|".join(_TOKEN_KEYS)
-    placeholder = _PLACEHOLDER_TOKEN
-    # 1) Whole-line `KEY: = "value"` — keep the quote style so Python/JSON/YAML stay parseable.
-    text = re.sub(
-        rf"(?m)^(\s*(?:{keys})\b\s*[:=]\s*)([\"'])[^\"']*\2",
-        lambda m: m.group(1) + m.group(2) + placeholder + m.group(2),
-        text,
-    )
-    # 2) Whole-line bare literal (.env style): KEY=value — but never rewrite
-    # code like `TOKEN = os.getenv("DISCORD_TOKEN")`; only simple literals.
-    text = re.sub(
-        rf"(?m)^(\s*(?:{keys})\b\s*[:=])\s*[\w.\-+/]{{4,}}\s*$",
-        r"\1 " + placeholder,
-        text,
-    )
-    # 3) Inline quoted assignment anywhere: os.environ.setdefault("TOKEN", "…"), {"TOKEN": "…"}
-    text = re.sub(
-        rf"\b((?:{keys})\b)\s*([:=])\s*([\"'])[^\"']{{10,}}\3",
-        lambda m: m.group(1) + m.group(2) + m.group(3) + placeholder + m.group(3),
-        text,
-    )
-    return text
-
-
-def _copy_workspace(source: Path, destination: Path) -> None:
-    destination.mkdir(parents=True, exist_ok=True)
-    for item in source.iterdir():
-        if item.name in _SKIP_DIRS or item.name.endswith(".pyc"):
-            continue
-        target = destination / item.name
-        if item.is_dir():
-            shutil.copytree(item, target, dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns(*_SKIP_DIRS, "*.pyc"))
-        elif item.is_file() and (item.name in _SECRET_NAMES
-                                 or item.suffix.lower() in _TEXT_SUFFIXES
-                                 or item.name.startswith(".")):
-            # Text files are scrubbed, never copied verbatim: bots frequently
-            # hardcode live tokens right in the source.
-            try:
-                target.write_text(_scrub_secret_text(item.read_text(encoding="utf-8")), encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                shutil.copy2(item, target)  # binary-ish despite the name: copy untouched
-        elif item.is_file():
-            shutil.copy2(item, target)
-
-
 def _make_sandbox(workspace: Path, tag: str) -> Path:
     sandbox = _SANDBOX_ROOT / f"{workspace.name}-{tag}"
     if sandbox.exists():
         shutil.rmtree(sandbox, ignore_errors=True)
-    _copy_workspace(workspace, sandbox)
-    (sandbox / ".env").write_text(
-        "".join(f"{key}={_PLACEHOLDER_TOKEN}\n" for key in _TOKEN_KEYS), encoding="utf-8"
-    )
+    copy_workspace(workspace, sandbox)
+    ensure_placeholder_tokens(sandbox / ".env")
     return sandbox
 
 

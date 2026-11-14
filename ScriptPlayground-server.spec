@@ -19,7 +19,7 @@ a = Analysis(
         # re-dispatches through main._run_frozen_worker() and runs this copy.
         (str(root / "bot_worker.py"), "."),
     ],
-    hiddenimports=["bot_runtime", "bridge", "env_discovery", "project_state"],
+    hiddenimports=["bot_runtime", "bridge", "env_discovery", "project_state", "scriptplayground.runtime.sandbox"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
