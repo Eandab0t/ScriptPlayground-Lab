@@ -13,6 +13,7 @@ const { spawn } = require("child_process");
 const fs = require("fs");
 const net = require("net");
 const path = require("path");
+const { isHttpUrl, isSameHttpOrigin } = require("./url_policy");
 
 const HOST = "127.0.0.1";
 const BASE_PORT = Number(process.env.SCRIPTPLAYGROUND_PORT || 8741);
@@ -170,7 +171,7 @@ async function pickPort() {
     const free = await freePort(candidate);
     if (free !== null) return free;
   }
-  return 0; // let the OS choose is not supported by main.py; last resort keeps BASE_PORT
+  return null; // range exhausted; the caller reports it (port 0 cannot work here)
 }
 
 function serverCommand(port) {
@@ -302,15 +303,13 @@ function createWindow(url) {
   });
   win.once("ready-to-show", () => win.show());
   win.webContents.setWindowOpenHandler(({ url: target }) => {
-    if (target.startsWith("http://") || target.startsWith("https://")) {
-      const local = target.startsWith(`${url}/`) || target === url;
-      if (local) {
-        // Same-origin popups (e.g. the Embeder builder) stay in the app window.
-        win.loadURL(target);
-      } else {
-        // Real external links (Discord OAuth, docs) open in the system browser.
-        shell.openExternal(target);
-      }
+    if (!isHttpUrl(target)) return { action: "deny" };
+    if (isSameHttpOrigin(target, url)) {
+      // Same-origin popups (e.g. the Embeder builder) stay in the app window.
+      win.loadURL(target);
+    } else {
+      // Real external links (Discord OAuth, docs) open in the system browser.
+      shell.openExternal(target);
     }
     return { action: "deny" };
   });
@@ -338,6 +337,17 @@ if (!gotLock) {
       // Port occupied by something else, or free — pickPort skips busy ports,
       // so a foreign service on BASE_PORT can never be attached to.
       const port = await pickPort();
+      if (port === null) {
+        dialog.showMessageBoxSync({
+          type: "error",
+          title: "ScriptPlayground",
+          message: "No local port is available.",
+          detail: `Ports ${BASE_PORT}-${BASE_PORT + 19} are all in use. Close another ` +
+            "ScriptPlayground instance or set SCRIPTPLAYGROUND_PORT to a free port.",
+        });
+        app.quit();
+        return;
+      }
       if (port !== BASE_PORT) log("port", BASE_PORT, "busy/unreachable — using", port);
       serverPort = port;
       serverProcess = startServer(port);
@@ -347,7 +357,7 @@ if (!gotLock) {
           type: "error",
           title: "ScriptPlayground",
           message: "Could not start the ScriptPlayground server.",
-          detail: "Ensure Python 3.12 with aiohttp is installed, or set SCRIPTPLAYGROUND_PYTHON to the interpreter path.",
+          detail: "Ensure Python 3.11 or newer with the ScriptPlayground dependencies is installed, or set SCRIPTPLAYGROUND_PYTHON to the interpreter path.",
         });
         app.quit();
         return;
