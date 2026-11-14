@@ -55,3 +55,23 @@ def test_dotenv_overrides_example(tmp_path):
 def test_no_env_files(tmp_path):
     report = env_discovery.discover(tmp_path)
     assert report == {"files": [], "variables": [], "missing": [], "secret_count": 0}
+
+def test_secret_patterns_win_over_public_prefixes():
+    for name in ("API_KEY", "OPENAI_API_KEY", "LAVALINK_PASSWORD", "HTTP_AUTH_TOKEN",
+                 "CLIENT_SECRET", "DATABASE_PASSWORD"):
+        assert env_discovery.is_secret_name(name), name
+
+
+def test_public_names_stay_public():
+    for name in ("PORT", "HOST", "DEBUG", "LOG_LEVEL", "FEATURE_X"):
+        assert not env_discovery.is_secret_name(name), name
+
+
+def test_runtime_precedence_env_wins_for_source(tmp_path):
+    root = tmp_path / "bot"
+    root.mkdir()
+    (root / ".env.example").write_text("PORT=\n", encoding="utf-8")
+    (root / ".env").write_text("PORT=8169\n", encoding="utf-8")
+    report = env_discovery.discover(root)
+    entry = {v["name"]: v for v in report["variables"]}["PORT"]
+    assert entry["source"] == ".env"  # the runtime loads .env

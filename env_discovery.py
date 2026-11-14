@@ -23,17 +23,15 @@ _SECRET_PATTERNS = (
     re.compile(r"credential", re.IGNORECASE),
 )
 
-# Variables whose values are fine to display: connection targets, ports, flags.
-_PUBLIC_HINTS = re.compile(
-    r"^(?:PORT|HOST|HTTP_|API_|BASE_URI|BASE_URL|DATABASE_HOST|REDIS_HOST|"
-    r"LAVALINK_|DEBUG|TESTMODE|LOG_LEVEL|NODE_ENV|FEATURE_)", re.IGNORECASE
-)
 
 
 def is_secret_name(name: str) -> bool:
-    """True when a variable name looks like it carries a credential."""
-    if _PUBLIC_HINTS.match(name):
-        return False
+    """True when a variable name looks like it carries a credential.
+
+    Secret patterns win over the public prefixes: ``API_KEY`` and
+    ``LAVALINK_PASSWORD`` are secrets even though they start with a
+    usually-benign family name.
+    """
     return any(pattern.search(name) for pattern in _SECRET_PATTERNS)
 
 
@@ -64,12 +62,13 @@ def parse_dotenv(text: str) -> dict[str, str]:
     return out
 
 
-def _classify(name: str, present: bool) -> dict:
+def _classify(name: str, info: dict) -> dict:
     return {
         "name": name,
-        "present": present,
+        "present": info["present"],
+        "source": info["source"],
         "secret": is_secret_name(name),
-        "redacted": is_secret_name(name) and present,
+        "redacted": is_secret_name(name) and info["present"],
     }
 
 
@@ -89,8 +88,10 @@ def discover(workspace: Path) -> dict:
             entries = parse_dotenv(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError):
             continue
-        # .env.local / .env.development / .env.production override .env; .env
-        # overrides .env.example. Keep the most authoritative sighting.
+        # The runtime loads only `.env` (python-dotenv default), so that file is
+        # the most authoritative sighting; `.env.example` documents the schema
+        # without live values. Framework-specific override chains (.env.local
+        # etc.) are deliberately not modeled here.
         authority = {".env.example": 0, ".env.production": 1, ".env.development": 1,
                      ".env.local": 2, ".env": 3}
         for name in entries:
@@ -107,7 +108,7 @@ def discover(workspace: Path) -> dict:
             "path": str(path),
         })
 
-    variables = [_classify(name, info["present"]) for name, info in sorted(names.items())]
+    variables = [_classify(name, info) for name, info in sorted(names.items())]
     required = sorted(entry["name"] for entry in variables
                       if not entry["present"])  # schema entries from .env.example only
     return {
