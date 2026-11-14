@@ -375,6 +375,85 @@ async def health(_request: web.Request) -> web.Response:
     return web.json_response({"application": "ScriptPlayground", "status": "ok"})
 
 
+def _app_version() -> str:
+    """Packaged runs get the version from the Electron shell; dev reads package.json."""
+    override = os.environ.get("SCRIPTPLAYGROUND_APP_VERSION")
+    if override:
+        return override
+    try:
+        return json.loads((_MODULE_DIR / "package.json").read_text(encoding="utf-8"))["version"]
+    except (OSError, ValueError, KeyError):
+        return "0.0.0-dev"
+
+
+APP_VERSION = _app_version()
+_RELEASES_API = "https://api.github.com/repos/Eandab0t/ScriptPlayground-Lab/releases/latest"
+
+
+def _embeder_version() -> str:
+    try:
+        fields = dict(line.split(": ", 1) for line in
+                      (EMBEDER_DIR / "VENDORED_FROM.txt").read_text(encoding="utf-8").splitlines()
+                      if ": " in line)
+        return f"commit {fields.get('commit', '?')[:8]} ({fields.get('vended_at', '?')[:10]})"
+    except (OSError, ValueError):
+        return "unknown"
+
+
+def _parse_tag_version(tag: str) -> tuple | None:
+    """'v1.2.3-rc4' -> (1, 2, 3, -2, 4); a release beats its own pre-releases."""
+    body = tag.lstrip("vV")
+    numbers, _, suffix = body.partition("-")
+    parts = numbers.split(".")
+    if not all(part.isdigit() for part in parts) or not 1 <= len(parts) <= 3:
+        return None
+    release = tuple(int(part) for part in parts) + (0,) * (3 - len(parts))
+    if not suffix:
+        return release + (0, 0)
+    digits = "".join(char for char in suffix if char.isdigit()) or "0"
+    return release + (-1, int(digits))
+
+
+def _update_available(latest_tag: str, current: str) -> bool:
+    latest, current_parsed = _parse_tag_version(latest_tag), _parse_tag_version(current)
+    return latest is not None and (current_parsed is None or latest > current_parsed)
+
+
+async def app_updates(request: web.Request) -> web.Response:
+    """Bundled-resource versions, plus an on-demand GitHub release check."""
+    payload = {
+        "app_version": APP_VERSION,
+        "checked": False,
+        "latest": None,
+        "resources": [
+            {"name": "discord.py (bundled in packaged app)", "version": discord.__version__,
+             "updated_via": "application release"},
+            {"name": "Compatibility Surface", "version": "v1 (frozen)",
+             "updated_via": "application release"},
+            {"name": "DiscordEmbeder (vendored)", "version": _embeder_version(),
+             "updated_via": "scripts/vendor_embeder.py"},
+            {"name": "Script library", "version": f"{len(list(SCRIPTS_DIR.glob('*.py')))} bundled scripts",
+             "updated_via": "user data; seeded on first launch"},
+        ],
+    }
+    if request.query.get("check") == "1":
+        payload["checked"] = True
+        try:
+            async with ClientSession(timeout=ClientTimeout(total=10)) as session, session.get(
+                _RELEASES_API, headers={"Accept": "application/vnd.github+json"}
+            ) as response:
+                release = await response.json()
+            tag = str(release.get("tag_name") or "")
+            payload["latest"] = {
+                "tag": tag,
+                "url": release.get("html_url"),
+                "update_available": _update_available(tag, APP_VERSION),
+            }
+        except (ClientError, OSError, ValueError) as error:
+            payload["latest"] = {"error": f"update check failed: {type(error).__name__}"}
+    return web.json_response(payload)
+
+
 async def create_session(_request: web.Request) -> web.Response:
     sid = secrets.token_hex(8)
     SESSIONS[sid] = Session(sid)
@@ -1762,6 +1841,7 @@ def build_app(*, auto_shutdown: bool = False, data_dir: Path | None = None) -> w
     app.on_shutdown.append(shutdown_sessions)
     app.router.add_get("/", index)
     app.router.add_get("/api/health", health)
+    app.router.add_get("/api/app/updates", app_updates)
     app.router.add_get("/api/auth/status", auth_status)
     app.router.add_get("/auth/discord/login", discord_login)
     app.router.add_get("/auth/discord/callback", discord_callback)

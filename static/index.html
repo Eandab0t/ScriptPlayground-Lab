@@ -888,6 +888,7 @@
       <h2>User Settings</h2>
       <button class="settings-nav-item active" data-pane="account" type="button">My Account</button>
       <button class="settings-nav-item" data-pane="appearance" type="button">Appearance</button>
+      <button class="settings-nav-item" data-pane="updates" type="button">Updates</button>
       <button class="settings-nav-item" data-pane="sound" type="button">Voice &amp; Sound</button>
     </nav>
     <div id="user-settings-body">
@@ -974,6 +975,25 @@
             </div>
             <input id="us-volume" class="volume-slider" type="range" min="0" max="100" value="70" aria-label="Output volume">
           </div>
+        </div>
+      </section>
+
+      <section class="settings-pane" data-pane="updates">
+        <h1 class="settings-title">Updates</h1>
+        <div class="settings-section">
+          <div class="settings-section-title">Bundled resources</div>
+          <div id="uc-resources"></div>
+        </div>
+        <div class="settings-section">
+          <div class="settings-section-title">Application</div>
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <div class="name">Version <span id="uc-version"></span></div>
+              <div class="desc">Manual checks only — nothing downloads or installs without your approval. Updates install with a new application release.</div>
+            </div>
+            <button id="uc-check" class="lib-btn" type="button">⟳ Check for Updates</button>
+          </div>
+          <div class="settings-row-copy" id="uc-result"></div>
         </div>
       </section>
     </div>
@@ -3576,6 +3596,7 @@ function showSettingsPane(pane) {
     item.classList.toggle("active", item.dataset.pane === pane));
   document.querySelectorAll(".settings-pane").forEach((section) =>
     section.classList.toggle("active", section.dataset.pane === pane));
+  if (pane === "updates") loadUpdateCenter(false);
 }
 function openUserSettings(pane = "account") {
   if (lastState) syncUserSettings(lastState, activeStateUser(lastState));
@@ -3583,6 +3604,49 @@ function openUserSettings(pane = "account") {
   $("#user-settings-overlay").classList.add("open");
 }
 function closeUserSettings() { $("#user-settings-overlay").classList.remove("open"); }
+async function loadUpdateCenter(forceCheck) {
+  const box = $("#uc-resources"), result = $("#uc-result");
+  try {
+    const response = await fetch("/api/app/updates" + (forceCheck ? "?check=1" : ""));
+    const data = await response.json();
+    $("#uc-version").textContent = "v" + data.app_version;
+    box.replaceChildren(...data.resources.map((resource) => {
+      const row = document.createElement("div");
+      row.className = "settings-row";
+      const copy = document.createElement("div");
+      copy.className = "settings-row-copy";
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = resource.name;
+      const desc = document.createElement("div");
+      desc.className = "desc";
+      desc.textContent = resource.version + " - updated via " + resource.updated_via;
+      copy.append(name, desc);
+      row.append(copy);
+      return row;
+    }));
+    if (!forceCheck) return;
+    if (data.latest && data.latest.error) { result.textContent = data.latest.error; return; }
+    if (data.latest && data.latest.update_available) {
+      result.replaceChildren();
+      const label = document.createElement("span");
+      label.textContent = "Update available: " + data.latest.tag + " - ";
+      const link = document.createElement("a");
+      link.href = data.latest.url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "open the release page to download";
+      result.append(label, link);
+    } else if (data.latest && data.latest.tag) {
+      result.textContent = "You are up to date (latest release: " + data.latest.tag + ").";
+    } else {
+      result.textContent = "No published release found on GitHub yet.";
+    }
+  } catch (error) {
+    result.textContent = "Update check failed: " + error;
+  }
+}
+$("#uc-check").onclick = () => loadUpdateCenter(true);
 $("#open-user-settings").onclick = () => openUserSettings();
 $("#settings-close").onclick = closeUserSettings;
 $("#user-settings-overlay").onclick = (event) => { if (event.target.id === "user-settings-overlay") closeUserSettings(); };

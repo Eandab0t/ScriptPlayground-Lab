@@ -211,7 +211,7 @@ function startServer(port) {
   log("spawning", spec.command, spec.args.join(" "));
   const child = spawn(spec.command, spec.args, {
     cwd: spec.cwd,
-    env: { ...process.env, PYTHONUNBUFFERED: "1" },
+    env: { ...process.env, PYTHONUNBUFFERED: "1", SCRIPTPLAYGROUND_APP_VERSION: app.getVersion() },
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });

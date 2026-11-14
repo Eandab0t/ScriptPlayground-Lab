@@ -448,6 +448,237 @@ async def test_main_rejects_non_loopback_host():
         sys.argv = original_argv
 
 
+async def test_update_version_comparison():
+    import main as server
+
+    assert server._update_available("v1.1.0", "1.0.0-rc2")
+    assert server._update_available("v1.0.0", "1.0.0-rc2")  # a release beats its own rc
+    assert not server._update_available("v1.0.0-rc2", "1.0.0-rc2")
+    assert not server._update_available("v1.0.0", "1.0.0")
+    assert not server._update_available("v0.9.0", "1.0.0-rc2")
+    assert not server._update_available("not-a-version", "1.0.0-rc2")
+    assert server._update_available("v2.0", "1.0.0")
+
+
+async def test_app_updates_route_reports_versions_without_network():
+    import urllib.request
+
+    from aiohttp import web
+
+    import main as server
+
+    app = server.build_app()
+    runner = web.AppRunner(app, access_log_class=server._AccessLogger)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    try:
+        response = await asyncio.to_thread(
+            urllib.request.urlopen, f"http://127.0.0.1:{port}/api/app/updates", timeout=5)
+        payload = json.load(response)
+        assert payload["app_version"]
+        assert payload["checked"] is False and payload["latest"] is None
+        names = [resource["name"] for resource in payload["resources"]]
+        assert any("discord.py" in name for name in names)
+        assert any("DiscordEmbeder" in name for name in names)
+    finally:
+        await runner.cleanup()
+
+
+class _FakeUpdateResponse:
+    async def json(self):
+        return {"tag_name": "v9.9.9",
+                "html_url": "https://github.com/Eandab0t/ScriptPlayground-Lab/releases/tag/v9.9.9"}
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+
+class _FakeUpdateSession:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    def get(self, *args, **kwargs):
+        return _FakeUpdateResponse()
+
+
+class _ExplodingUpdateSession:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        raise OSError("network down")
+
+    async def __aexit__(self, *args):
+        return False
+
+
+async def _updates_test_server():
+    from aiohttp import web
+
+    import main as server
+
+    app = server.build_app()
+    runner = web.AppRunner(app, access_log_class=server._AccessLogger)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    return runner, port
+
+
+async def test_update_check_detects_newer_release():
+    import urllib.request
+
+    import main as server
+
+    runner, port = await _updates_test_server()
+    original = server.ClientSession
+    server.ClientSession = _FakeUpdateSession
+    try:
+        response = await asyncio.to_thread(
+            urllib.request.urlopen, f"http://127.0.0.1:{port}/api/app/updates?check=1", timeout=5)
+        payload = json.load(response)
+        assert payload["checked"] is True
+        assert payload["latest"]["update_available"] is True
+        assert payload["latest"]["tag"] == "v9.9.9"
+        assert payload["latest"]["url"].endswith("/releases/tag/v9.9.9")
+    finally:
+        server.ClientSession = original
+        await runner.cleanup()
+
+
+async def test_select_types_five_through_eight_validate_and_codegen():
+    import bridge
+    from project_state import validate_project
+
+    for select_type in (5, 6, 7, 8):
+        project = {"version": 1, "tree": [{"type": 1, "components": [
+            {"type": select_type, "custom_id": f"pick_{select_type}"}]}]}
+        assert validate_project(project) is project
+        code = bridge.design_to_code(project)
+        assert "Select" in code
+
+
+async def test_component_action_row_and_custom_id_rules():
+    from project_state import validate_project
+
+    five_buttons = {"version": 1, "tree": [{"type": 1, "components": [
+        {"type": 2, "custom_id": f"b{index}"} for index in range(5)]}]}
+    assert validate_project(five_buttons) is five_buttons
+
+    six_buttons = {"version": 1, "tree": [{"type": 1, "components": [
+        {"type": 2, "custom_id": f"b{index}"} for index in range(6)]}]}
+    try:
+        validate_project(six_buttons)
+        raise AssertionError("six buttons were accepted")
+    except ValueError:
+        pass
+
+    select_plus_button = {"version": 1, "tree": [{"type": 1, "components": [
+        {"type": 8, "custom_id": "c"}, {"type": 2, "custom_id": "b"}]}]}
+    try:
+        validate_project(select_plus_button)
+        raise AssertionError("select + button row was accepted")
+    except ValueError:
+        pass
+
+    button_without_id = {"version": 1, "tree": [{"type": 2}]}
+    try:
+        validate_project(button_without_id)
+        raise AssertionError("button without custom_id/url was accepted")
+    except ValueError:
+        pass
+
+    unknown_channel_type = {"version": 1, "tree": [{"type": 1, "components": [
+        {"type": 8, "custom_id": "c", "channel_types": [99]}]}]}
+    try:
+        validate_project(unknown_channel_type)
+        raise AssertionError("unknown channel type was accepted")
+    except ValueError:
+        pass
+
+    too_many_options = {"version": 1, "tree": [{"type": 1, "components": [
+        {"type": 3, "custom_id": "s", "options": [
+            {"label": f"o{index}", "value": f"v{index}"} for index in range(26)]}]}]}
+    try:
+        validate_project(too_many_options)
+        raise AssertionError("26 options were accepted")
+    except ValueError:
+        pass
+
+class _MalformedUpdateResponse:
+    async def json(self):
+        raise ValueError("response is not JSON: <html>rate limited</html>")
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+
+class _MalformedUpdateSession:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    def get(self, *args, **kwargs):
+        return _MalformedUpdateResponse()
+
+
+async def test_update_check_survives_malformed_response():
+    import urllib.request
+
+    import main as server
+
+    runner, port = await _updates_test_server()
+    original = server.ClientSession
+    server.ClientSession = _MalformedUpdateSession
+    try:
+        response = await asyncio.to_thread(
+            urllib.request.urlopen, f"http://127.0.0.1:{port}/api/app/updates?check=1", timeout=5)
+        payload = json.load(response)
+        assert payload["checked"] is True
+        assert "error" in payload["latest"]
+    finally:
+        server.ClientSession = original
+        await runner.cleanup()
+
+async def test_update_check_survives_network_failure():
+    import urllib.request
+
+    import main as server
+
+    runner, port = await _updates_test_server()
+    original = server.ClientSession
+    server.ClientSession = _ExplodingUpdateSession
+    try:
+        response = await asyncio.to_thread(
+            urllib.request.urlopen, f"http://127.0.0.1:{port}/api/app/updates?check=1", timeout=5)
+        payload = json.load(response)
+        assert payload["checked"] is True
+        assert "error" in payload["latest"]
+        assert "OSError" in payload["latest"]["error"]
+    finally:
+        server.ClientSession = original
+        await runner.cleanup()
+
 async def test_python_floor_is_enforced():
     import main as server
 
