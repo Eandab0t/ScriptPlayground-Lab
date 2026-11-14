@@ -20,6 +20,10 @@ class EmbedBuilder extends Embed {}
 
 class SlashCommandBuilder {
   constructor() { this.data = { name: "", description: "", type: 1, options: [] }; }
+  // Real discord.js exposes these as public properties; the guide command
+  // loader keys client.commands by command.data.name.
+  get name() { return this.data.name; }
+  get description() { return this.data.description; }
   setName(n) { this.data.name = n; return this; }
   setDescription(d) { this.data.description = d; return this; }
   _addOption(type, fn) {
