@@ -85,7 +85,6 @@ Inspect the resulting messages and console events
 
 - One simulated guild.
 - Fixed fixture users and roles.
-- Single-file bot workspace execution (`bot.py`).
 - No Discord bot token, gateway, simulator REST calls, or production deployment by default; optional OAuth identity is the only explicitly configured Discord request and uses `identify` only.
 - No full permissions editor, voice transport, multi-guild model, or broad event bus.
 - No new dependency is needed for the current product.
