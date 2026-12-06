@@ -575,11 +575,17 @@ def _workspace_dir(workspace: str) -> Path:
     return root
 
 
+_WORKSPACE_TEXT_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".json", ".txt", ".md",
+                            ".yaml", ".yml", ".toml", ".cfg", ".ini", ".example"}
+
+
 def _workspace_file(workspace: str, filename: str = "bot.py") -> Path:
     relative = Path(filename)
     parts = filename.split("/")
     if (not filename or "\\" in filename or ":" in filename or relative.is_absolute()
-            or relative.suffix != ".py" or any(part in {"", ".", ".."} for part in parts)):
+            or (relative.suffix.lower() not in _WORKSPACE_TEXT_SUFFIXES
+                and not relative.name.startswith(".env"))
+            or any(part in {"", ".", ".."} for part in parts)):
         raise web.HTTPBadRequest(text="invalid workspace file")
     root = _workspace_dir(workspace)
     path = (root / relative).resolve()
@@ -592,12 +598,17 @@ def _workspace_python_files(folder: Path) -> list[str]:
     root = folder.resolve()
     skipped = {"__pycache__", ".git", "node_modules", ".venv", "venv", "browser-profile", "backups"}
     files = []
-    for path in folder.rglob("*.py"):
-        relative = path.relative_to(folder)
-        if (skipped.intersection(relative.parts) or any(part.startswith(".") for part in relative.parts)
-                or not path.is_file() or not path.resolve().is_relative_to(root)):
-            continue
-        files.append(relative.as_posix())
+    seen = set()
+    for pattern in ("*.py", "*.js", "*.mjs", "*.cjs", "*.json"):
+        for path in folder.rglob(pattern):
+            relative = path.relative_to(folder)
+            if (skipped.intersection(relative.parts) or any(part.startswith(".") for part in relative.parts)
+                    or not path.is_file() or not path.resolve().is_relative_to(root)):
+                continue
+            key = relative.as_posix()
+            if key not in seen:
+                seen.add(key)
+                files.append(key)
     return sorted(files)
 
 

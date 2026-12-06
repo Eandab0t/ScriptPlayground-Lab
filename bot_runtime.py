@@ -1875,6 +1875,7 @@ class ProjectRuntime:
                                                 channel_id=channel.id)
             self._call_interaction(payload)
             await self._drain()
+            self._settle_modal_open()
         finally:
             _ACTIVE_EVENT.reset(token)
 
