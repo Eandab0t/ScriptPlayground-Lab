@@ -26,21 +26,26 @@ class SlashCommandBuilder {
   get description() { return this.data.description; }
   setName(n) { this.data.name = n; return this; }
   setDescription(d) { this.data.description = d; return this; }
-  _addOption(type, fn) {
+  _addOption(type, fn, target) {
     const acc = { name: "", description: "", required: false, choices: [], type };
     const builder = {
       setName: (n) => { acc.name = n; return builder; },
       setDescription: (d) => { acc.description = d; return builder; },
       setRequired: (r = true) => { acc.required = !!r; return builder; },
       addChoice: (name, value) => { acc.choices.push({ name, value }); return builder; },
+      addChoices: (...choices) => {
+        for (const choice of choices.flat()) acc.choices.push(typeof choice === "string" ? { name: choice, value: choice } : choice);
+        return builder;
+      },
+      setMinValue: (v) => { acc.min_value = v; return builder; },
+      setMaxValue: (v) => { acc.max_value = v; return builder; },
       setChoices: (...c) => { acc.choices.push(...c.flat()); return builder; },
       setAutocomplete: () => builder,
       setMinLength: () => builder, setMaxLength: () => builder,
-      setMinValue: () => builder, setMaxValue: () => builder,
     };
     fn(builder);
     acc.name = String(acc.name).toLowerCase().replace(/[^a-z0-9_]/g, "-");
-    this.data.options.push(acc);
+    (target || this.data.options).push(acc);
     return this;
   }
   addStringOption(fn) { return this._addOption(3, fn); }
@@ -52,6 +57,39 @@ class SlashCommandBuilder {
   addRoleOption(fn) { return this._addOption(8, fn); }
   addMentionableOption(fn) { return this._addOption(9, fn); }
   addAttachmentOption(fn) { return this._addOption(11, fn); }
+  setDefaultMemberPermissions(bits) { this.data.default_member_permissions = bits === null || bits === undefined ? null : String(bits); return this; }
+  setDMPermission(v) { this.data.dm_permission = v; return this; }
+  _sub_builder(sub) {
+    const builder = {
+      setName: (n) => { sub.name = String(n).toLowerCase().replace(/[^a-z0-9_]/g, "-"); return builder; },
+      setDescription: (d) => { sub.description = d; return builder; },
+    };
+    for (const [method, type] of Object.entries({ addStringOption: 3, addIntegerOption: 4,
+      addNumberOption: 10, addBooleanOption: 5, addUserOption: 6, addChannelOption: 7,
+      addRoleOption: 8, addMentionableOption: 9, addAttachmentOption: 11 })) {
+      builder[method] = (fn) => { this._addOption(type, fn, sub.options); return builder; };
+    }
+    return builder;
+  }
+  addSubcommand(fn) {
+    const sub = { name: "", description: "", type: 1, options: [] };
+    fn(this._sub_builder(sub));
+    this.data.options.push(sub);
+    return this;
+  }
+  addSubcommandGroup(fn) {
+    const group = { name: "", description: "", type: 2, options: [] };
+    const builder = this._sub_builder(group);
+    builder.addSubcommand = (fn) => {
+      const sub = { name: "", description: "", type: 1, options: [] };
+      fn(this._sub_builder(sub));
+      group.options.push(sub);
+      return builder;
+    };
+    fn(builder);
+    this.data.options.push(group);
+    return this;
+  }
   toJSON() { return this.data; }
 }
 
@@ -525,6 +563,47 @@ class Message {
   get editable() { return false; }
 }
 
+function _make_command_options(client, data) {
+  const optionData = data.option_data || [];
+  const constraints = {};
+  const collect = (entries) => {
+    for (const item of entries || []) {
+      if (item.type === 1 || item.type === 2) collect(item.options || []);
+      else constraints[item.name] = { min: item.min_value, max: item.max_value };
+    }
+  };
+  collect(optionData);
+  const map = data.options || {};
+  const clamp = (name, value) => {
+    const bounds = constraints[name];
+    if (!bounds) return value;
+    if (bounds.min !== undefined && bounds.min !== null && value < bounds.min) return bounds.min;
+    if (bounds.max !== undefined && bounds.max !== null && value > bounds.max) return bounds.max;
+    return value;
+  };
+  const first = optionData[0] || null;
+  return {
+    data: optionData,
+    _map: map,
+    get: (n) => optionData.find((item) => item.name === n) || null,
+    getString: (n) => map[n] ?? null,
+    getInteger: (n) => { const v = map[n]; return v === undefined ? null : Number(clamp(n, v)); },
+    getNumber: (n) => { const v = map[n]; return v === undefined ? null : Number(clamp(n, v)); },
+    getBoolean: (n) => { const v = map[n]; return v === undefined ? null : !!v; },
+    getUser: (n) => _resolveUser(client, data.resolved && data.resolved.users && data.resolved.users[map[n]]),
+    getChannel: (n) => _resolveChannel(client, data.resolved && data.resolved.channels && data.resolved.channels[map[n]]),
+    getRole: (n) => _resolveRole(client, data.resolved && data.resolved.roles && data.resolved.roles[map[n]], data.guild_id),
+    getMember: (n) => _resolveMember(client, data.resolved && data.resolved.members && data.resolved.members[map[n]], data.guild_id),
+    getSubcommand: () => {
+      if (first && first.type === 1) return first.name;
+      if (first && first.type === 2) return (first.options || [])[0]?.name ?? null;
+      throw new Error("No subcommand is selected");
+    },
+    getSubcommandGroup: () => (first && first.type === 2 ? first.name : null),
+    getFocused: () => null,
+  };
+}
+
 class Interaction {
   constructor(client, data) {
     this.client = client;
@@ -547,22 +626,7 @@ class Interaction {
     this._deferred = false;
     this._thinking = false;
     this._ephemeral = false;
-    this.options = {
-      data: data.option_data || [],
-      _map: data.options || {},
-      get: (n) => this.options.data.find((item) => item.name === n) || null,
-      getString: (n) => this.options._map[n] ?? null,
-      getInteger: (n) => { const v = this.options._map[n]; return v === undefined ? null : Number(v); },
-      getNumber: (n) => { const v = this.options._map[n]; return v === undefined ? null : Number(v); },
-      getBoolean: (n) => { const v = this.options._map[n]; return v === undefined ? null : !!v; },
-      getUser: (n) => _resolveUser(client, data.resolved && data.resolved.users && data.resolved.users[this.options._map[n]]),
-      getChannel: (n) => _resolveChannel(client, data.resolved && data.resolved.channels && data.resolved.channels[this.options._map[n]]),
-      getRole: (n) => _resolveRole(client, data.resolved && data.resolved.roles && data.resolved.roles[this.options._map[n]], this.guildId),
-      getMember: (n) => _resolveMember(client, data.resolved && data.resolved.members && data.resolved.members[this.options._map[n]], this.guildId),
-      getSubcommand: () => { throw new Error("No subcommand is selected"); },
-      getSubcommandGroup: () => null,
-      getFocused: () => null,
-    };
+      this.options = _make_command_options(client, data);
   }
 
   get channel() {
@@ -651,22 +715,7 @@ class ChatInputCommandInteraction extends Interaction {
   constructor(client, data) {
     super(client, data);
     this.commandName = data.command_name;
-    this.options = {
-      _map: data.options || {},
-      getString: (name) => this.options._map[name] ?? null,
-      getInteger: (name) => { const value = this.options._map[name]; return value === undefined ? null : Number(value); },
-      getNumber: (name) => { const value = this.options._map[name]; return value === undefined ? null : Number(value); },
-      getBoolean: (name) => { const value = this.options._map[name]; return value === undefined ? null : !!value; },
-      getUser: (name) => _resolveUser(client, data.resolved && data.resolved.users && data.resolved.users[this.options._map[name]]),
-      getChannel: (name) => _resolveChannel(client, data.resolved && data.resolved.channels && data.resolved.channels[this.options._map[name]]),
-      getRole: (name) => _resolveRole(client, data.resolved && data.resolved.roles && data.resolved.roles[this.options._map[name]], this.guildId),
-      getMember: (name) => _resolveMember(client, data.resolved && data.resolved.members && data.resolved.members[this.options._map[name]], this.guildId),
-      data: data.option_data || [],
-      get: (name) => this.options.data.find((item) => item.name === name) || null,
-      getSubcommand: () => { throw new Error("No subcommand is selected"); },
-      getSubcommandGroup: () => null,
-      getFocused: () => null,
-    };
+    this.options = _make_command_options(client, data);
   }
   isChatInputCommand() { return true; }
   isCommand() { return true; }

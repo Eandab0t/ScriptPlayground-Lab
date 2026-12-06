@@ -409,6 +409,63 @@ def _write_node_project(target: "Path", body: str) -> None:
 
 
 @pytest.mark.timeout(120)
+def test_node_subcommands_choices_and_value_bounds():
+    """Public-trial finding (discordjs/guide patterns): the shim lacked
+    addChoices/addSubcommand/setDefaultMemberPermissions and silently
+    discarded setMinValue/setMaxValue; the runtime palette flattened
+    subcommands into one entry."""
+
+    async def run():
+        session = _session()
+        project = Path(bot_runtime._SANDBOX_ROOT) / "pytest-node-subcommands"
+        _write_node_project(project, """
+const { Client, GatewayIntentBits, SlashCommandBuilder, REST, Routes,
+        Events } = require('discord.js');
+const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+client.on(Events.ClientReady, async () => {
+  const commands = [new SlashCommandBuilder()
+    .setName('config')
+    .setDescription('configuration')
+    .setDefaultMemberPermissions(8)
+    .addSubcommand(sub => sub.setName('add').setDescription('add config')
+      .addIntegerOption(o => o.setName('amount').setDescription('amount')
+        .setRequired(true).setMinValue(1).setMaxValue(10))
+      .addStringOption(o => o.setName('mode').setDescription('mode')
+        .addChoices('fast', 'slow')))
+    .addSubcommand(sub => sub.setName('remove').setDescription('remove config'))
+    ].map(c => c.toJSON());
+  const rest = new REST({ version: '10' }).setToken('x');
+  await rest.put(Routes.applicationCommands(client.user.id), { body: commands });
+});
+client.on(Events.InteractionCreate, async interaction => {
+  if (!interaction.isChatInputCommand()) return;
+  await interaction.reply(`sub: ${interaction.options.getSubcommand()} amount: ${interaction.options.getInteger('amount')} mode: ${interaction.options.getString('mode') ?? 'none'}`);
+});
+client.login('offline-simulated-token');
+""")
+        try:
+            runtime = await asyncio.wait_for(
+                bot_runtime.run_project(session, project), timeout=90
+            )
+            payload = runtime.commands_payload()
+            assert "config add" in payload and "config remove" in payload
+            assert "config" not in payload  # bare parent is not dispatchable
+            await runtime.dispatch_command("config add", {"amount": 99, "mode": "fast"})
+            reply = session.messages.get(session.order[-1])
+            assert "sub: add" in reply["content"]
+            assert "amount: 10" in reply["content"]  # clamped to setMaxValue
+            assert "mode: fast" in reply["content"]
+            await runtime.dispatch_command("config remove", {})
+            reply = session.messages.get(session.order[-1])
+            assert "sub: remove" in reply["content"]
+        finally:
+            await runtime.shutdown()
+            session.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.timeout(120)
 def test_node_events_constants_and_options_reach_handlers():
     async def run():
         session = _session()

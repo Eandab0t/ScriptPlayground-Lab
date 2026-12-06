@@ -2937,26 +2937,37 @@ class NodeProjectRuntime:
         8: "role", 9: "mentionable", 10: "number", 11: "attachment",
     }
 
+    def _chat_entry(self, option_source: dict, full_name: str) -> dict:
+        params = [{"name": item.get("name"), "description": item.get("description") or "",
+                   "required": bool(item.get("required")),
+                   "type": self._OPTION_NAMES.get(item.get("type"), "string"),
+                   "choices": [[choice.get("name"), choice.get("value")]
+                               for choice in item.get("choices", [])]}
+                  for item in option_source.get("options", []) if item.get("type") in self._OPTION_NAMES]
+        return {"name": full_name, "description": option_source.get("description") or "", "params": params}
+
     def commands_payload(self) -> dict:
-        out = {}
+        out: dict[str, dict] = {}
         for command in self._synced_commands:
-            params = [{"name": item.get("name"), "description": item.get("description") or "",
-                       "required": bool(item.get("required")),
-                       "type": self._OPTION_NAMES.get(item.get("type"), "string"),
-                       "choices": [[choice.get("name"), choice.get("value")]
-                                   for choice in item.get("choices", [])]}
-                      for item in command.get("options", []) if item.get("type") in self._OPTION_NAMES]
-            out[command.get("name")] = {
-                "name": command.get("name"),
-                "description": command.get("description") or "",
-                "params": params,
-            }
+            base = command.get("name")
+            subs = [item for item in command.get("options", []) if item.get("type") in (1, 2)]
+            if not subs:
+                out[base] = self._chat_entry(command, base)
+                continue
+            for option in subs:
+                if option.get("type") == 2:
+                    for sub in option.get("options", []):
+                        out[f"{base} {option.get('name')} {sub.get('name')}"] = self._chat_entry(
+                            sub, f"{base} {option.get('name')} {sub.get('name')}")
+                else:
+                    out[f"{base} {option.get('name')}"] = self._chat_entry(option, f"{base} {option.get('name')}")
         return out
 
-    def _command_payload(self, command: dict, args: dict, channel: pg.MockChannel) -> dict:
+    def _command_payload(self, command: dict, args: dict, channel: pg.MockChannel, subcommand: dict | None = None) -> dict:
         params = {item.get("name"): item for item in command.get("options", [])}
         resolved = {"users": {}, "members": {}, "roles": {}, "channels": {}}
         options = {}
+        resolved_entries = []
         for name, raw in (args or {}).items():
             if raw in (None, ""):
                 continue
@@ -2984,8 +2995,14 @@ class NodeProjectRuntime:
                 if role is not None:
                     resolved["roles"][str(role.id)] = self._role_payload(role)
             options[name] = value
+            entry = {"name": name, "type": kind, "value": value}
+            if option.get("min_value") is not None:
+                entry["min_value"] = option["min_value"]
+            if option.get("max_value") is not None:
+                entry["max_value"] = option["max_value"]
+            resolved_entries.append(entry)
         active = self.session.active_user
-        return {"type": "interaction", "interaction_id": "", "command_name": command.get("name"),
+        payload = {"type": "interaction", "interaction_id": "", "command_name": command.get("name"),
                 "options": options, "resolved": resolved, "user": self._member_payload_for(active),
                 "member": self._member_payload(active),
                 "permissions": str(channel.permissions_for(active).value),
@@ -2993,6 +3010,12 @@ class NodeProjectRuntime:
                 "channel_id": str(channel.id),
                 "channel": self._channel_payload(channel),
                 "guild_id": str(GUILD_ID), "guild": {"id": str(GUILD_ID), "name": self.session.guild.name}}
+        if subcommand:
+            wrapper: dict = {"name": subcommand["name"], "type": 1, "options": resolved_entries}
+            if subcommand.get("group"):
+                wrapper = {"name": subcommand["group"], "type": 2, "options": [wrapper]}
+            payload["option_data"] = [wrapper]
+        return payload
 
     def status(self) -> dict:
         return {
@@ -3093,7 +3116,28 @@ class NodeProjectRuntime:
         self._interaction_ack.pop(interaction_id, None)
 
     async def dispatch_command(self, name: str, args: dict, channel_id=None) -> None:
-        command = next((item for item in self._synced_commands if item.get("name") == name), None)
+        tokens = name.split()
+        command = next((item for item in self._synced_commands if item.get("name") == tokens[0]), None)
+        subcommand = None
+        if command is not None and len(tokens) > 1:
+            subs = [item for item in command.get("options", []) if item.get("type") in (1, 2)]
+            if not subs:
+                command = None
+            elif len(tokens) == 2:
+                sub = next((item for item in subs if item.get("name") == tokens[1]), None)
+                if sub is None:
+                    command = None
+                else:
+                    subcommand = {"name": sub["name"]}
+                    command = dict(command, options=sub.get("options", []))
+            else:
+                group = next((item for item in subs if item.get("name") == tokens[1] and item.get("type") == 2), None)
+                sub = next((item for item in (group or {}).get("options", []) if item.get("name") == tokens[2]), None)
+                if group is None or sub is None:
+                    command = None
+                else:
+                    subcommand = {"name": sub["name"], "group": group["name"]}
+                    command = dict(command, options=sub.get("options", []))
         if command is None:
             self.session.log("⚠️", f"/{name} is not registered by this bot", "warn", kind="event",
                              details={"operation": "interaction.command", "command": name,
@@ -3115,7 +3159,7 @@ class NodeProjectRuntime:
                                                          "channel": channel.name})
         self._interaction_users[interaction_id] = self.session.active_user.id
         self._interaction_channels[interaction_id] = str(channel.id)
-        payload = self._command_payload(command, args, channel)
+        payload = self._command_payload(command, args, channel, subcommand=subcommand)
         payload["interaction_id"] = interaction_id
         self._send(payload)
         await self._settle_interaction(interaction_id, event, f"/{name}")
