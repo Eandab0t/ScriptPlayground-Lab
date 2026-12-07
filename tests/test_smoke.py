@@ -1946,7 +1946,8 @@ async def test_folder_workspace_roundtrip():
             assert (folder / "cogs" / "worker.py").read_text(encoding="utf-8") == "updated = True\n"
             for workspace, filename in (("../bad", "bot.py"), ("my_bot", "../outside.py"),
                                         ("my_bot", "cogs/../../outside.py"),
-                                        ("my_bot", "cogs\\worker.py"), ("my_bot", "cogs/worker.txt")):
+                                        ("my_bot", "cogs\\worker.py"), ("my_bot", "cogs/worker.exe"),
+                                        ("my_bot", "cogs/worker.db"), ("my_bot", "cogs/worker")):
                 try:
                     await server.save_workspace_file(_FakeReq(
                         match={"workspace": workspace, "filename": filename}, body={"code": "x"}
