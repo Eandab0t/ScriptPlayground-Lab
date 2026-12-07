@@ -2377,6 +2377,19 @@ class ProjectRuntime:
 
     # ------------------------------------------------ introspection for the UI
 
+    def _command_parameters(self, command) -> list:
+        params = []
+        for parameter in command.parameters:
+            choices = [[choice.name, choice.value] for choice in (parameter.choices or [])]
+            params.append({
+                "name": parameter.name,
+                "description": parameter.description or parameter.display_name,
+                "required": parameter.required,
+                "type": self._option_type_name(parameter.type),
+                "choices": choices,
+            })
+        return params
+
     def commands_payload(self) -> dict:
         tree = getattr(self.bot, "tree", None) if self.bot is not None else None
         out: dict[str, dict] = {}
@@ -2385,18 +2398,17 @@ class ProjectRuntime:
         for command in tree.get_commands(type=discord.AppCommandType.chat_input):
             # Context menus have no .parameters and no slash-palette dispatch;
             # they are Compatibility-Surface-out-of-scope.
-            params = []
-            for parameter in command.parameters:
-                choices = [[choice.name, choice.value] for choice in (parameter.choices or [])]
-                params.append({
-                    "name": parameter.name,
-                    "description": parameter.description or parameter.display_name,
-                    "required": parameter.required,
-                    "type": self._option_type_name(parameter.type),
-                    "choices": choices,
-                })
+            if isinstance(command, discord.app_commands.Group):
+                # Slash-command groups: expose each subcommand as "group sub".
+                for sub in command.commands:
+                    out[f"{command.name} {sub.name}"] = {
+                        "name": f"{command.name} {sub.name}",
+                        "description": sub.description or "",
+                        "params": self._command_parameters(sub),
+                    }
+                continue
             out[command.name] = {"name": command.name, "description": command.description or "",
-                                 "params": params}
+                                 "params": self._command_parameters(command)}
         return out
 
     @staticmethod
