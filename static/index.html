@@ -37,7 +37,53 @@
   }
   #timeline .msg-body, .embed-inner, .inspect-detail, #inspect-json, .console-line { user-select: text; }
   button, input, select, textarea { font-family: var(--font-ui); }
-  #app { display: grid; grid-template-columns: 72px 300px 1fr 480px; height: 100vh; }
+  #app { display: grid; grid-template-columns: 72px 300px 1fr 480px; grid-template-rows: 42px 1fr; height: 100vh; }
+  #studio-toolbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; min-height: 42px; padding: 6px 12px; background: #191a1f; border-bottom: 1px solid var(--border); z-index: 5; }
+  #studio-toolbar .studio-brand { color: var(--txt-head); font-size: 13px; font-weight: 800; letter-spacing: .02em; }
+  #studio-toolbar .studio-project { min-width: 160px; background: var(--bg0); color: var(--txt); border: 1px solid var(--border); padding: 5px 7px; }
+  #studio-tabs { display: flex; gap: 2px; }
+  .studio-tab { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--txt-dim); padding: 7px 10px; cursor: pointer; font-size: 12px; font-weight: 700; }
+  .studio-tab:hover, .studio-tab.active { color: var(--txt-head); border-bottom-color: var(--blurple); }
+  #studio-status { margin-left: auto; color: var(--txt-dim); font: 11px/1.2 "Cascadia Code", Consolas, monospace; }
+  .studio-view { display: none; min-height: 0; }
+  .studio-view.active { display: flex; }
+  #flow-panel, #design-panel { position: absolute; inset: 0; flex-direction: column; background: var(--bg1); z-index: 3; }
+  #simulator-panel { position: absolute; inset: 0; display: none; flex-direction: column; background: var(--bg1); z-index: 3; }
+  #simulator-panel.active { display: flex; }
+  body.studio-wide #editor-pane { position: fixed; z-index: 20; left: 72px; right: 0; top: 42px; bottom: 0; width: auto; }
+  body.studio-wide #editor-pane > .studio-view.active { display: flex; }
+  #simulator-panel .simulator-card { max-width: 760px; margin: 34px auto; padding: 28px; border: 1px solid var(--border); background: var(--bg2); box-shadow: 0 12px 32px #0005; }
+  #simulator-panel h2 { color: var(--txt-head); font-size: 20px; margin-bottom: 8px; }
+  #simulator-panel p { color: var(--txt-dim); margin-bottom: 16px; }
+  #simulator-panel .simulator-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  #flow-toolbar, #design-toolbar { display: flex; gap: 6px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  #flow-toolbar select, #design-toolbar select { min-width: 150px; background: var(--bg0); color: var(--txt); border: 1px solid var(--border); padding: 5px; }
+  #flow-layout { display: grid; grid-template-columns: 150px 1fr 220px; min-height: 0; flex: 1; }
+  #flow-palette, #flow-properties { padding: 10px; overflow: auto; background: var(--bg2); border-right: 1px solid var(--border); }
+  #flow-properties { border-left: 1px solid var(--border); border-right: 0; }
+  .flow-palette-title, .flow-property-title { color: var(--txt-dim); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; margin: 8px 0; }
+  .flow-palette button { width: 100%; margin-bottom: 6px; border: 1px solid var(--border); background: var(--bg3); color: var(--txt); text-align: left; padding: 7px; cursor: pointer; }
+  .flow-palette button:hover { border-color: var(--blurple); }
+  #flow-canvas { position: relative; min-width: 0; overflow: auto; background-color: #202126; background-image: radial-gradient(#3d3f46 1px, transparent 1px); background-size: 20px 20px; }
+  #flow-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #flow-nodes { position: absolute; inset: 0; min-width: 760px; min-height: 560px; }
+  .flow-node { position: absolute; width: 170px; border: 1px solid var(--border); border-left: 4px solid var(--blurple); background: #2a2c32; box-shadow: 0 6px 18px #0006; cursor: grab; }
+  .flow-node.selected { outline: 2px solid var(--text-link); }
+  .flow-node.event { border-left-color: #8b5cf6; } .flow-node.action { border-left-color: #23a559; } .flow-node.data { border-left-color: #f0b232; }
+  .flow-node-head { padding: 7px 8px; color: var(--txt-head); font-size: 12px; font-weight: 800; border-bottom: 1px solid var(--border); }
+  .flow-node-body { padding: 8px; color: var(--txt-dim); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #flow-properties label { display: grid; gap: 4px; color: var(--txt-dim); font-size: 11px; margin-bottom: 9px; }
+  #flow-properties input, #flow-properties select, #flow-code { width: 100%; background: var(--bg0); color: var(--txt); border: 1px solid var(--border); padding: 6px; }
+  #flow-code { height: 130px; resize: vertical; font: 11px/1.4 "Cascadia Code", Consolas, monospace; }
+  #design-panel { background: #15161a; }
+  #design-layout { display: grid; grid-template-columns: 220px 1fr; min-height: 0; flex: 1; }
+  #design-library { padding: 10px; overflow: auto; background: var(--bg2); border-right: 1px solid var(--border); }
+  #design-library select { width: 100%; margin-bottom: 8px; background: var(--bg0); color: var(--txt); border: 1px solid var(--border); padding: 6px; }
+  #design-frame { width: 100%; height: 100%; min-height: 0; border: 0; background: #111214; }
+  #design-main { display: grid; grid-template-rows: 1fr auto; min-width: 0; min-height: 0; }
+  #design-output { display: none; gap: 7px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--bg2); }
+  #design-output.open { display: grid; grid-template-columns: 1fr auto; }
+  #design-code { width: 100%; height: 110px; resize: vertical; background: var(--bg0); color: var(--text-code); border: 1px solid var(--border); font: 11px/1.4 "Cascadia Code", Consolas, monospace; }
   button, a, .channel-row, .server-icon, .inspect-tab, .inspect-entry { transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), border-radius var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard); }
 
   /* Discord-style slim scrollbars */
@@ -673,6 +719,17 @@
 </head>
 <body data-density="comfortable" data-message-display="cozy" data-running="false">
 <div id="app">
+  <header id="studio-toolbar" aria-label="ScriptPlayground Studio workspace">
+    <span class="studio-brand">ScriptPlayground Studio</span>
+    <select id="studio-project" class="studio-project" aria-label="Current project"><option value="">Standalone playground</option></select>
+    <nav id="studio-tabs" aria-label="Studio workspaces">
+      <button class="studio-tab active" data-studio-view="code" type="button">Code</button>
+      <button class="studio-tab" data-studio-view="flows" type="button">Flows</button>
+      <button class="studio-tab" data-studio-view="designs" type="button">Designs</button>
+      <button class="studio-tab" data-studio-view="simulator" type="button">Simulator</button>
+    </nav>
+    <span id="studio-status">LOCAL · READY</span>
+  </header>
   <nav id="server-rail" aria-label="Servers">
     <div class="server-icon active" title="ScriptPlayground local server" aria-label="ScriptPlayground local server">SP</div>
     <div class="server-separator"></div>
@@ -734,6 +791,75 @@
   </main>
 
   <aside id="editor-pane">
+    <section id="simulator-panel" class="studio-view" aria-label="Live simulator">
+      <div class="simulator-card"><h2>Live Simulator</h2><p>The local Discord simulator remains active in <strong>#playground</strong>. Run or restart the current editor buffer, then use the chat composer and rendered components there.</p><div class="simulator-actions"><button id="sim-run" class="btn btn-1" type="button">▶ Run current code</button><button id="sim-restart" class="lib-btn" type="button">↻ Restart runtime</button></div></div>
+    </section>
+    <section id="flow-panel" class="studio-view" aria-label="Visual flows">
+      <div id="flow-toolbar">
+        <select id="flow-select" aria-label="Saved flows"><option value="">New flow</option></select>
+        <input id="flow-name" placeholder="ticket-flow" aria-label="Flow name">
+        <button id="flow-new" class="lib-btn" type="button">New</button>
+        <button id="flow-save" class="lib-btn" type="button">Save</button>
+        <button id="flow-generate" class="btn btn-1" type="button">Generate Python</button>
+        <span id="flow-status" class="run-stats"></span>
+      </div>
+      <div id="flow-layout">
+        <aside id="flow-palette" class="flow-palette" aria-label="Flow node palette">
+          <div class="flow-palette-title">Events</div>
+          <button data-flow-type="slash_command" type="button">/ Slash command</button>
+          <button data-flow-type="button_interaction" type="button">Button interaction</button>
+          <div class="flow-palette-title">Actions</div>
+          <button data-flow-type="send_message" type="button">Send message</button>
+          <button data-flow-type="send_design" type="button">Send design</button>
+          <button data-flow-type="reply" type="button">Reply</button>
+          <button data-flow-type="log" type="button">Log message</button>
+          <div class="flow-palette-title">Logic</div>
+          <button data-flow-type="check_condition" type="button">Check condition</button>
+        </aside>
+        <div id="flow-canvas" tabindex="0" aria-label="Flow canvas">
+          <svg id="flow-edges" aria-hidden="true"></svg><div id="flow-nodes"></div>
+        </div>
+        <aside id="flow-properties" aria-label="Selected node properties">
+          <div class="flow-property-title">Node properties</div>
+          <div id="flow-property-empty" class="settings-row-copy">Select a node to configure it.</div>
+          <div id="flow-property-form" hidden>
+            <label>Label<input id="flow-prop-label"></label>
+            <label id="flow-prop-name-wrap">Command name<input id="flow-prop-name" placeholder="ticket"></label>
+            <label id="flow-prop-description-wrap">Description<input id="flow-prop-description" placeholder="Open a ticket"></label>
+            <label id="flow-prop-custom-id-wrap">Custom ID<input id="flow-prop-custom-id" placeholder="ticket:create"></label>
+            <label id="flow-prop-content-wrap">Message<input id="flow-prop-content" placeholder="Thanks for contacting support."></label>
+            <label id="flow-prop-design-wrap">Design<select id="flow-prop-design"><option value="">Choose a saved design</option></select></label>
+            <label id="flow-prop-message-wrap">Log text<input id="flow-prop-message" placeholder="ticket flow reached"></label>
+            <label id="flow-prop-equals-wrap">Condition equals<input id="flow-prop-equals" placeholder="ticket:create"></label>
+            <button id="flow-connect" class="lib-btn" type="button">Connect to…</button>
+            <select id="flow-connect-target" aria-label="Connection target"><option value="">Choose target</option></select>
+            <select id="flow-connect-when" aria-label="Connection branch"><option value="true">True branch</option><option value="false">False branch</option></select>
+            <button id="flow-delete" class="lib-btn" type="button">Delete node</button>
+          </div>
+          <div class="flow-property-title">Generated source</div>
+          <textarea id="flow-code" readonly placeholder="Generate a flow to preview deterministic Python source."></textarea>
+          <button id="flow-insert" class="lib-btn" type="button" disabled>Insert into Code</button>
+          <p class="settings-row-copy">Visual flows generate Python only. For standalone discord.js output, use DiscordEmbeder’s native Export panel in Designs.</p>
+        </aside>
+      </div>
+    </section>
+    <section id="design-panel" class="studio-view" aria-label="Components V2 designs">
+      <div id="design-toolbar">
+        <select id="design-select" aria-label="Saved designs"><option value="">Choose a design</option></select>
+        <button id="design-refresh" class="lib-btn" type="button">Refresh</button>
+        <button id="design-new" class="lib-btn" type="button">Create design</button>
+        <button id="design-duplicate" class="lib-btn" type="button">Duplicate</button>
+        <button id="design-export" class="lib-btn" type="button">Export JSON</button>
+        <button id="design-preview" class="btn btn-1" type="button">Preview in Simulator</button>
+        <span id="design-status" class="run-stats"></span>
+      </div>
+      <div id="design-layout">
+        <aside id="design-library"><div class="flow-property-title">Project assets</div><p class="settings-row-copy">Designs stay in the project data directory and keep the authoritative DiscordEmbeder format.</p></aside>
+        <div id="design-main"><iframe id="design-frame" title="DiscordEmbeder Components V2 builder" src="/embeder?studio=1"></iframe>
+          <div id="design-output"><textarea id="design-code" readonly></textarea><div><button id="design-insert" class="lib-btn" type="button">Insert into Code</button><button id="design-copy" class="lib-btn" type="button">Copy Python</button></div></div>
+        </div>
+      </div>
+    </section>
     <div id="workspace-bar">
       <label for="workspace-select">Bot folder</label>
       <select id="workspace-select"><option value="">connect a folder…</option><option value="Blurrys-Verify-Bot" data-entry="bot.py" data-files="[&quot;bot.py&quot;,&quot;cogs/__init__.py&quot;,&quot;cogs/admin.py&quot;,&quot;cogs/minecraft.py&quot;,&quot;core/__init__.py&quot;,&quot;core/api.py&quot;,&quot;core/config.py&quot;,&quot;core/cooldown.py&quot;,&quot;core/database.py&quot;,&quot;services/__init__.py&quot;,&quot;services/firebase.py&quot;,&quot;services/geyser.py&quot;,&quot;services/mcprofile.py&quot;,&quot;services/openxbl.py&quot;,&quot;services/patreon.py&quot;,&quot;services/playerdb.py&quot;,&quot;services/rghlab.py&quot;,&quot;services/xuid.py&quot;]">Blurrys-Verify-Bot (18 files)</option><option value="demo_bot" data-entry="bot.py" data-files="[&quot;bot.py&quot;]">demo_bot (1 files)</option><option value="E_XPV6" data-entry="main.py" data-files="[&quot;__testing/__init__.py&quot;,&quot;__testing/data_wiring_test.py&quot;,&quot;__testing/debug_suite.py&quot;,&quot;__testing/logging_config.py&quot;,&quot;__testing/testmode.py&quot;,&quot;cache.py&quot;,&quot;cogs/admin.py&quot;,&quot;cogs/admin_data.py&quot;,&quot;cogs/economy.py&quot;,&quot;cogs/xp.py&quot;,&quot;core/buffer.py&quot;,&quot;core/database.py&quot;,&quot;keep_alive.py&quot;,&quot;main.py&quot;,&quot;utils.py&quot;]">E_XPV6 (15 files)</option><option value="EanXP-ALPHAV7" data-entry="main.py" data-files="[&quot;__colors_audit.py&quot;,&quot;__colors_finish.py&quot;,&quot;__repoint_final.py&quot;,&quot;cache.py&quot;,&quot;cogs/admin/__init__.py&quot;,&quot;cogs/admin/_common.py&quot;,&quot;cogs/admin/controls.py&quot;,&quot;cogs/admin/core_settings.py&quot;,&quot;cogs/admin/dashboard.py&quot;,&quot;cogs/admin/data_settings.py&quot;,&quot;cogs/admin/economy_settings.py&quot;,&quot;cogs/admin/experimental_settings.py&quot;,&quot;cogs/admin/modals.py&quot;,&quot;cogs/admin/rewards.py&quot;,&quot;cogs/admin/wizard.py&quot;,&quot;cogs/auto_posts.py&quot;,&quot;cogs/economy.py&quot;,&quot;cogs/xp.py&quot;,&quot;core/buffer.py&quot;,&quot;core/database.py&quot;,&quot;core/logs.py&quot;,&quot;embeds.py&quot;,&quot;games.py&quot;,&quot;keep_alive.py&quot;,&quot;main.py&quot;,&quot;utils/__init__.py&quot;,&quot;utils/colors.py&quot;,&quot;utils/embeds_builders.py&quot;,&quot;utils/embeds_uniform.py&quot;,&quot;utils/guild_log.py&quot;,&quot;utils/helpers.py&quot;,&quot;utils/levels.py&quot;,&quot;utils/prestige.py&quot;,&quot;utils/skins.py&quot;,&quot;utils/views.py&quot;]">EanXP-ALPHAV7 (35 files)</option><option value="EanXP-repo" data-entry="main.py" data-files="[&quot;__testing/__init__.py&quot;,&quot;__testing/data_wiring_test.py&quot;,&quot;__testing/debug_suite.py&quot;,&quot;__testing/logging_config.py&quot;,&quot;__testing/testmode.py&quot;,&quot;cache.py&quot;,&quot;cogs/admin.py&quot;,&quot;cogs/admin_data.py&quot;,&quot;cogs/economy.py&quot;,&quot;cogs/xp.py&quot;,&quot;core/buffer.py&quot;,&quot;core/database.py&quot;,&quot;keep_alive.py&quot;,&quot;main.py&quot;,&quot;utils.py&quot;]">EanXP-repo (15 files)</option><option value="FinBot" data-entry="main.py" data-files="[&quot;cogs/__init__.py&quot;,&quot;cogs/admin.py&quot;,&quot;cogs/ai.py&quot;,&quot;cogs/economy.py&quot;,&quot;cogs/voice.py&quot;,&quot;core/__init__.py&quot;,&quot;core/database.py&quot;,&quot;data.py&quot;,&quot;main.py&quot;]">FinBot (9 files)</option><option value="Forumly" data-entry="bot.py" data-files="[&quot;bot.py&quot;,&quot;config.py&quot;,&quot;create_test_data.py&quot;,&quot;database.py&quot;,&quot;onedrive.py&quot;,&quot;setup.py&quot;]">Forumly (6 files)</option><option value="JERKESS" data-entry="main.py" data-files="[&quot;cogs/__init__.py&quot;,&quot;cogs/admin.py&quot;,&quot;cogs/ai.py&quot;,&quot;cogs/economy.py&quot;,&quot;cogs/voice.py&quot;,&quot;core/__init__.py&quot;,&quot;core/database.py&quot;,&quot;data.py&quot;,&quot;main.py&quot;]">JERKESS (9 files)</option><option value="Ragebait-b0t" data-entry="bot.py" data-files="[&quot;bot.py&quot;]">Ragebait-b0t (1 files)</option><option value="RageBot" data-entry="" data-files="[]">RageBot (0 files)</option><option value="showcase_bot" data-entry="bot.py" data-files="[&quot;bot.py&quot;]">showcase_bot (1 files)</option></select>
@@ -1014,6 +1140,28 @@
 "use strict";
 const $ = (sel) => document.querySelector(sel);
 const timeline = $("#timeline"), consoleBody = $("#console-body"), inspector = $("#inspector");
+let studioView = "code", pendingGeneratedCode = "";
+const FLOW_DEFAULT = { version: 1, name: "ticket-flow", nodes: [
+  { id: "event-1", type: "slash_command", x: 70, y: 90, config: { name: "ticket", description: "Open a ticket" } },
+  { id: "action-1", type: "send_message", x: 330, y: 90, config: { content: "Thanks — a ticket panel is ready." } },
+], edges: [{ source: "event-1", target: "action-1" }] };
+let flowState = structuredClone(FLOW_DEFAULT), selectedFlowNode = null, flowDrag = null;
+
+function setStudioView(view) {
+  studioView = view;
+  document.querySelectorAll(".studio-tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.studioView === view));
+  $("#flow-panel").classList.toggle("active", view === "flows");
+  $("#design-panel").classList.toggle("active", view === "designs");
+  $("#simulator-panel").classList.toggle("active", view === "simulator");
+  document.body.classList.toggle("studio-wide", view !== "code");
+  document.querySelectorAll("#editor-pane > :not(#flow-panel):not(#design-panel):not(#simulator-panel)").forEach((item) => item.hidden = view !== "code");
+  if (view === "flows") { loadFlows(); loadDesignOptions(); renderFlow(); }
+  if (view === "designs") loadDesigns();
+  $("#studio-status").textContent = view === "simulator" ? "SIMULATOR · LIVE" : `LOCAL · ${view.toUpperCase()}`;
+}
+document.querySelectorAll(".studio-tab").forEach((tab) => tab.onclick = () => setStudioView(tab.dataset.studioView));
+$("#sim-run").onclick = () => $("#btn-run").click();
+$("#sim-restart").onclick = () => $("#btn-restart").click();
 let currentChannel = null;   // which channel's timeline we're viewing
 let lastRenderedUser = null, lastToastEvent = null, lastMessageIds = new Set(), lastMessageScope = null;
 const seenCounts = {};       // channel key -> count of seen messages
@@ -2704,6 +2852,64 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && cmdMode) closeCommandForm();
 });
 
+/* studio flows and designs */
+function flowNode(id) { return flowState.nodes.find((node) => node.id === id); }
+function flowTypeLabel(type) { return ({ slash_command: "Slash command", button_interaction: "Button interaction", send_message: "Send message", send_design: "Send design", reply: "Reply", check_condition: "Check condition", log: "Log message" })[type] || type; }
+function renderFlow() {
+  const host = $("#flow-nodes");
+  host.replaceChildren(...flowState.nodes.map((node) => {
+    const item = document.createElement("article"); item.className = `flow-node ${node.type === "slash_command" ? "event" : "action"}`;
+    item.dataset.id = node.id; item.style.left = `${node.x}px`; item.style.top = `${node.y}px`;
+    const head = document.createElement("div"); head.className = "flow-node-head"; head.textContent = flowTypeLabel(node.type);
+    const body = document.createElement("div"); body.className = "flow-node-body"; body.textContent = node.config.name || node.config.custom_id || node.config.content || node.config.design || node.config.equals || node.config.message || "Configure node";
+    item.append(head, body); item.onclick = () => selectFlowNode(node.id); item.onpointerdown = (event) => startFlowDrag(event, node.id);
+    return item;
+  }));
+  renderFlowEdges(); updateFlowTargets();
+}
+function renderFlowEdges() {
+  const canvas = $("#flow-canvas"), svg = $("#flow-edges"), rect = canvas.getBoundingClientRect();
+  svg.setAttribute("viewBox", `0 0 ${Math.max(canvas.scrollWidth, rect.width)} ${Math.max(canvas.scrollHeight, rect.height)}`);
+  svg.replaceChildren(...flowState.edges.map((edge) => { const source = flowNode(edge.source), target = flowNode(edge.target); if (!source || !target) return document.createElementNS("http://www.w3.org/2000/svg", "g"); const line = document.createElementNS("http://www.w3.org/2000/svg", "path"); line.setAttribute("d", `M ${source.x + 170} ${source.y + 38} C ${source.x + 230} ${source.y + 38}, ${target.x - 60} ${target.y + 38}, ${target.x} ${target.y + 38}`); line.setAttribute("stroke", "#8b5cf6"); line.setAttribute("fill", "none"); line.setAttribute("stroke-width", "2"); return line; }));
+}
+function selectFlowNode(id) {
+  selectedFlowNode = id; const node = flowNode(id); if (!node) return;
+  $("#flow-property-empty").hidden = true; $("#flow-property-form").hidden = false;
+  $("#flow-prop-name-wrap").hidden = node.type !== "slash_command"; $("#flow-prop-description-wrap").hidden = node.type !== "slash_command";
+  $("#flow-prop-custom-id-wrap").hidden = node.type !== "button_interaction"; $("#flow-prop-content-wrap").hidden = !["send_message", "reply"].includes(node.type); $("#flow-prop-design-wrap").hidden = node.type !== "send_design"; $("#flow-prop-message-wrap").hidden = node.type !== "log"; $("#flow-prop-equals-wrap").hidden = node.type !== "check_condition"; $("#flow-connect-when").hidden = node.type !== "check_condition";
+  $("#flow-prop-label").value = flowTypeLabel(node.type); $("#flow-prop-name").value = node.config.name || ""; $("#flow-prop-description").value = node.config.description || ""; $("#flow-prop-custom-id").value = node.config.custom_id || ""; $("#flow-prop-content").value = node.config.content || ""; $("#flow-prop-design").value = node.config.design || ""; $("#flow-prop-message").value = node.config.message || ""; $("#flow-prop-equals").value = node.config.equals || "";
+  document.querySelectorAll(".flow-node").forEach((item) => item.classList.toggle("selected", item.dataset.id === id)); updateFlowTargets();
+}
+function updateFlowNode() { const node = flowNode(selectedFlowNode); if (!node) return; Object.assign(node.config, { name: $("#flow-prop-name").value, description: $("#flow-prop-description").value, custom_id: $("#flow-prop-custom-id").value, content: $("#flow-prop-content").value, design: $("#flow-prop-design").value, message: $("#flow-prop-message").value, equals: $("#flow-prop-equals").value }); renderFlow(); selectFlowNode(node.id); }
+for (const id of ["flow-prop-name", "flow-prop-description", "flow-prop-custom-id", "flow-prop-content", "flow-prop-design", "flow-prop-message", "flow-prop-equals"]) $("#" + id).addEventListener("input", updateFlowNode);
+function startFlowDrag(event, id) { if (event.button !== 0) return; const node = flowNode(id); selectFlowNode(id); flowDrag = { id, x: event.clientX - node.x, y: event.clientY - node.y }; document.onpointermove = (move) => { const current = flowNode(flowDrag.id); current.x = Math.max(0, move.clientX - flowDrag.x); current.y = Math.max(0, move.clientY - flowDrag.y); renderFlow(); }; document.onpointerup = () => { flowDrag = null; document.onpointermove = null; document.onpointerup = null; }; }
+function updateFlowTargets() { const select = $("#flow-connect-target"); select.replaceChildren(new Option("Choose target", ""), ...flowState.nodes.filter((node) => node.id !== selectedFlowNode).map((node) => new Option(flowTypeLabel(node.type), node.id))); }
+$("#flow-connect").onclick = () => { const target = $("#flow-connect-target").value; const source = flowNode(selectedFlowNode); const when = source?.type === "check_condition" ? $("#flow-connect-when").value : ""; if (selectedFlowNode && target && !flowState.edges.some((edge) => edge.source === selectedFlowNode && edge.target === target && (edge.when || "") === when)) flowState.edges.push({ source: selectedFlowNode, target, ...(when ? { when } : {}) }); renderFlow(); };
+$("#flow-delete").onclick = () => { if (!selectedFlowNode) return; flowState.nodes = flowState.nodes.filter((node) => node.id !== selectedFlowNode); flowState.edges = flowState.edges.filter((edge) => edge.source !== selectedFlowNode && edge.target !== selectedFlowNode); selectedFlowNode = null; $("#flow-property-form").hidden = true; $("#flow-property-empty").hidden = false; renderFlow(); };
+document.querySelectorAll("[data-flow-type]").forEach((button) => button.onclick = () => { const type = button.dataset.flowType; const id = `${type}-${Date.now()}`; const config = type === "button_interaction" ? { custom_id: "ticket:create" } : type === "check_condition" ? { equals: "ticket:create" } : type === "reply" ? { content: "Ticket created." } : {}; flowState.nodes.push({ id, type, x: 70 + flowState.nodes.length * 30, y: 220 + flowState.nodes.length * 20, config }); renderFlow(); selectFlowNode(id); });
+function resetFlow() { flowState = structuredClone(FLOW_DEFAULT); selectedFlowNode = null; $("#flow-name").value = flowState.name; $("#flow-code").value = ""; renderFlow(); }
+async function loadFlows(selected = "") { const response = await fetch("/api/flows"); if (!response.ok) return; const data = await response.json(); const select = $("#flow-select"); select.replaceChildren(new Option("New flow", ""), ...data.flows.map((flow) => new Option(`${flow.name} (${flow.nodes} nodes)`, flow.name))); if (selected) select.value = selected; }
+$("#flow-select").onchange = async () => { const name = $("#flow-select").value; if (!name) return resetFlow(); const response = await fetch(`/api/flows/${encodeURIComponent(name)}`); if (!response.ok) return pgAlert("Could not load flow."); flowState = await response.json(); $("#flow-name").value = name; renderFlow(); };
+$("#flow-new").onclick = resetFlow;
+$("#flow-save").onclick = async () => { const name = $("#flow-name").value.trim() || "ticket-flow"; flowState.name = name; const response = await fetch("/api/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, flow: flowState }) }); const data = await response.json(); if (!response.ok || !data.ok) return pgAlert(data.error || "Flow save failed."); await loadFlows(name); $("#flow-status").textContent = `saved ${name}`; };
+$("#flow-generate").onclick = async () => { const response = await fetch("/api/flows/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ flow: flowState }) }); const data = await response.json(); if (!response.ok || !data.ok) return pgAlert(data.error || "Flow generation failed."); pendingGeneratedCode = data.code; $("#flow-code").value = data.code; $("#flow-insert").disabled = false; $("#flow-status").textContent = "Python generated"; };
+$("#flow-insert").onclick = () => { if (!pendingGeneratedCode || !confirmWorkspaceReplacement("inserting generated flow code")) return; clearWorkspacePersistence(); activeWorkspace = null; activeEntry = "bot.py"; workspaceBaseline = null; $("#workspace-select").value = ""; updateWorkspaceFiles([]); loadedScript = null; $("#code").value = pendingGeneratedCode; persistEditorCode(); syncWorkspaceUI(); setStudioView("code"); $("#run-stats").textContent = "— generated flow inserted into standalone editor"; };
+async function loadDesignOptions() { const response = await fetch("/api/designs"); if (!response.ok) return; const data = await response.json(); const select = $("#flow-prop-design"); const current = select.value; select.replaceChildren(new Option("Choose a saved design", ""), ...data.designs.map((design) => new Option(design.project, design.name))); select.value = current; }
+async function loadDesigns(selected = "") { const response = await fetch("/api/designs"); if (!response.ok) return; const data = await response.json(); const select = $("#design-select"); select.replaceChildren(new Option("Choose a design", ""), ...data.designs.map((design) => new Option(design.project, design.name))); if (selected) select.value = selected; if (select.value) selectDesign(select.value); }
+let designFrameReady = false, designFramePending = null;
+function postDesignToFrame(design) { const message = { type: "scriptplayground:design-load", design }; const frame = $("#design-frame"); if (designFrameReady || frame.contentDocument?.readyState === "complete") { designFrameReady = true; frame.contentWindow?.postMessage(message, location.origin); } else designFramePending = message; }
+async function selectDesign(name) { const response = await fetch(`/api/designs/${encodeURIComponent(name)}`); if (!response.ok) return; const design = await response.json(); window.currentDesign = design; const frame = $("#design-frame"); designFrameReady = false; designFramePending = null; frame.src = `/embeder?studio=1&design=${encodeURIComponent(name)}`; $("#design-status").textContent = `editing ${name}`; }
+$("#design-select").onchange = () => selectDesign($("#design-select").value);
+$("#design-refresh").onclick = () => loadDesigns($("#design-select").value);
+$("#design-new").onclick = () => { const name = prompt("Design name", "ticket-panel"); if (!name) return; window.currentDesign = { version: 1, metadata: { name }, tree: [] }; postDesignToFrame(window.currentDesign); $("#design-status").textContent = `new design ${name}`; };
+$("#design-duplicate").onclick = async () => { if (!window.currentDesign) return pgAlert("Choose a design first."); const name = prompt("Copy name", `${window.currentDesign.metadata?.name || "design"}-copy`); if (!name) return; const response = await fetch("/api/designs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, design: window.currentDesign }) }); const data = await response.json(); if (!response.ok || !data.ok) return pgAlert(data.error || "Design save failed."); await loadDesigns(name); };
+$("#design-export").onclick = () => { if (!window.currentDesign) return pgAlert("Choose a design first."); const blob = new Blob([JSON.stringify(window.currentDesign, null, 2)], { type: "application/json" }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `${window.currentDesign.metadata?.name || "design"}.discordv2proj.json`; link.click(); URL.revokeObjectURL(link.href); };
+window.addEventListener("message", (event) => { if (event.origin !== location.origin || event.data?.type !== "scriptplayground:design-generated") return; window.currentDesign = event.data.design; pendingGeneratedCode = event.data.code || ""; $("#design-code").value = pendingGeneratedCode; $("#design-output").classList.add("open"); $("#design-status").textContent = `generated ${event.data.name || "design"} — review before inserting`; loadDesigns(event.data.name || ""); });
+$("#design-insert").onclick = () => { if (!pendingGeneratedCode || !confirmWorkspaceReplacement("inserting generated design code")) return; clearWorkspacePersistence(); activeWorkspace = null; activeEntry = "bot.py"; workspaceBaseline = null; $("#workspace-select").value = ""; updateWorkspaceFiles([]); loadedScript = null; $("#code").value = pendingGeneratedCode; persistEditorCode(); syncWorkspaceUI(); setStudioView("code"); $("#run-stats").textContent = "— generated design inserted into standalone editor"; };
+$("#design-copy").onclick = () => navigator.clipboard?.writeText(pendingGeneratedCode);
+$("#design-preview").onclick = () => { if (!pendingGeneratedCode) return pgAlert("Generate a design from Embeder first."); setStudioView("simulator"); runRequest(`/api/session/${SID}/run`, { code: pendingGeneratedCode, name: "design-preview" }, "design preview"); };
+$("#design-frame").addEventListener("load", () => { designFrameReady = true; if (designFramePending) { const message = designFramePending; designFramePending = null; $("#design-frame").contentWindow?.postMessage(message, location.origin); } });
+
 /* editor */
 const WORKSPACE_STATE_KEY = "pg-workspace-state";
 const PG_CODE_CONTEXT_KEY = "pg-code-context";
@@ -2793,6 +2999,7 @@ async function restoreWorkspaceState() {
 
 function syncWorkspaceUI() {
   const connected = Boolean(activeWorkspace);
+  if ([...$("#studio-project").options].some((option) => option.value === (activeWorkspace || ""))) $("#studio-project").value = activeWorkspace || "";
   const editorLocked = !sessionReady || legacyDraftPending || workspaceRestorePending;
   $("#legacy-draft-notice").hidden = !legacyDraftPending || !workspaceBootReady;
   $("#legacy-draft-message").textContent = legacyDraftMessage;
@@ -2904,6 +3111,9 @@ async function loadWorkspaces() {
     option.dataset.files = JSON.stringify(item.files);
     select.appendChild(option);
   }
+  const studio = $("#studio-project");
+  studio.replaceChildren(new Option("Standalone playground", ""), ...items.map((item) => new Option(item.name, item.name)));
+  studio.value = activeWorkspace || "";
 }
 
 $("#workspace-select").addEventListener("change", () => {
@@ -2911,6 +3121,10 @@ $("#workspace-select").addEventListener("change", () => {
     ? JSON.parse($("#workspace-select").selectedOptions[0].dataset.files) : []);
   else if ($("#workspace-select").value === activeWorkspace) syncWorkspaceUI();
 });
+$("#studio-project").onchange = () => {
+  $("#workspace-select").value = $("#studio-project").value;
+  $("#workspace-select").dispatchEvent(new Event("change"));
+};
 
 async function openWorkspaceFile(filename = $("#workspace-file-select").value) {
   if (legacyDraftPending || !activeWorkspace || !filename) return;

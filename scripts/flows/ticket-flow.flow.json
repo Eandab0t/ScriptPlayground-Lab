@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "ticket-flow",
+  "nodes": [
+    {
+      "id": "event-1",
+      "type": "slash_command",
+      "x": 70,
+      "y": 90,
+      "config": {
+        "name": "ticket",
+        "description": "Open a ticket"
+      }
+    },
+    {
+      "id": "design-1",
+      "type": "send_design",
+      "x": 330,
+      "y": 90,
+      "config": {
+        "design": "Club Welcome"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "event-1",
+      "target": "design-1"
+    }
+  ]
+}

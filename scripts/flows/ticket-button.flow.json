@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "name": "ticket-button",
+  "nodes": [
+    {
+      "id": "button-1",
+      "type": "button_interaction",
+      "x": 70,
+      "y": 90,
+      "config": {
+        "custom_id": "ticket:create"
+      }
+    },
+    {
+      "id": "condition-1",
+      "type": "check_condition",
+      "x": 330,
+      "y": 90,
+      "config": {
+        "equals": "ticket:create"
+      }
+    },
+    {
+      "id": "reply-1",
+      "type": "reply",
+      "x": 590,
+      "y": 90,
+      "config": {
+        "content": "Ticket created."
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "button-1",
+      "target": "condition-1"
+    },
+    {
+      "source": "condition-1",
+      "target": "reply-1",
+      "when": "true"
+    }
+  ]
+}

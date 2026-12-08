@@ -863,6 +863,139 @@ def _design_path(name: str) -> Path:
     return _designs_dir() / f"{name}.discordv2proj.json"
 
 
+_FLOW_TYPES = {"slash_command", "button_interaction", "send_message", "send_design",
+               "check_condition", "reply", "log"}
+_FLOW_TRIGGERS = {"slash_command", "button_interaction"}
+
+
+def _flows_dir() -> Path:
+    path = DATA_DIR / "flows" if DATA_DIR != _MODULE_DIR else SCRIPTS_DIR / "flows"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _flow_path(name: str) -> Path:
+    if not _SAFE_NAME.fullmatch(name):
+        raise web.HTTPBadRequest(text="invalid flow name")
+    return _flows_dir() / f"{name}.flow.json"
+
+
+def _validate_flow(flow: object) -> dict:
+    if not isinstance(flow, dict) or flow.get("version") != 1:
+        raise ValueError("flow version must be 1")
+    nodes = flow.get("nodes")
+    edges = flow.get("edges")
+    if not isinstance(nodes, list) or not nodes or not isinstance(edges, list):
+        raise ValueError("flow needs nodes and edges arrays")
+    ids = set()
+    for node in nodes:
+        if not isinstance(node, dict) or not isinstance(node.get("id"), str):
+            raise TypeError("every node needs a string id")
+        if node["id"] in ids:
+            raise ValueError(f"duplicate node id: {node['id']}")
+        if node.get("type") not in _FLOW_TYPES:
+            raise ValueError(f"unsupported node type: {node.get('type')}")
+        if not isinstance(node.get("config", {}), dict):
+            raise TypeError(f"{node['id']}.config must be an object")
+        ids.add(node["id"])
+    if sum(node["type"] in _FLOW_TRIGGERS for node in nodes) != 1:
+        raise ValueError("flow needs exactly one trigger node")
+    for edge in edges:
+        if (not isinstance(edge, dict) or edge.get("source") not in ids
+                or edge.get("target") not in ids):
+            raise ValueError("flow edge references an unknown node")
+    if any(edge.get("source") == edge.get("target") for edge in edges):
+        raise ValueError("flow cannot connect a node to itself")
+    if len({(edge.get("source"), edge.get("target"), edge.get("when", "")) for edge in edges}) != len(edges):
+        raise ValueError("flow contains duplicate connections")
+    return {"version": 1, "name": str(flow.get("name") or "flow"),
+            "nodes": nodes, "edges": edges}
+
+
+def _flow_python(flow: dict) -> str:
+    trigger = next(node for node in flow["nodes"] if node["type"] in _FLOW_TRIGGERS)
+    outgoing = {}
+    for edge in flow["edges"]:
+        outgoing.setdefault(edge["source"], []).append(edge)
+    node_by_id = {node["id"]: node for node in flow["nodes"]}
+    design_block = ""
+    design_names = {str(node["config"].get("design") or "").strip()
+                    for node in flow["nodes"] if node["type"] == "send_design"}
+    for design_name in sorted(name for name in design_names if name):
+        design_path = _design_path(design_name)
+        if not design_path.is_file():
+            raise ValueError(f"missing design reference: {design_name}")
+        design = validate_project(json.loads(design_path.read_text(encoding="utf-8")))
+        design_source = bridge.design_to_code(design)
+        design_block = design_source[design_source.index("def build_view()"):design_source.index("\n\nasync def main():")]
+        break
+    lines = ["import discord", "from discord import app_commands"]
+    if design_block:
+        lines.append("from discord import ui")
+    else:
+        lines.append("from discord.ext import commands")
+    lines.extend(["", ""])
+    if design_block:
+        lines.extend([design_block, ""])
+
+    def emit_path(node_id: str, indent: str, visited: set[str]) -> None:
+        if node_id in visited:
+            lines.append(f"{indent}# skipped repeated node: {node_id}")
+            return
+        node = node_by_id[node_id]
+        next_visited = visited | {node_id}
+        config = node["config"]
+        if node["type"] in _FLOW_TRIGGERS:
+            for edge in outgoing.get(node_id, []):
+                emit_path(edge["target"], indent, next_visited)
+            return
+        if node["type"] in {"send_message", "reply"}:
+            lines.append(f"{indent}await interaction.response.send_message({str(config.get('content') or 'Reply from flow')!r})")
+        elif node["type"] == "send_design":
+            lines.append(f"{indent}# design: {config.get('design') or ''!s}")
+            lines.append(f"{indent}await interaction.response.send_message(view=build_view())")
+        elif node["type"] == "log":
+            lines.append(f"{indent}print({str(config.get('message') or node_id)!r})")
+        elif node["type"] == "check_condition":
+            condition = str(config.get("equals") or "").replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f'{indent}if custom_id == "{condition}":')
+            true_edges = [edge for edge in outgoing.get(node_id, []) if edge.get("when", "true") == "true"]
+            false_edges = [edge for edge in outgoing.get(node_id, []) if edge.get("when") == "false"]
+            for edge in true_edges:
+                emit_path(edge["target"], indent + "    ", next_visited)
+            if false_edges:
+                lines.append(f"{indent}else:")
+                for edge in false_edges:
+                    emit_path(edge["target"], indent + "    ", next_visited)
+            return
+        for edge in outgoing.get(node_id, []):
+            emit_path(edge["target"], indent, next_visited)
+
+    if trigger["type"] == "slash_command":
+        name = str(trigger["config"].get("name") or "flow").strip().lower().replace(" ", "-")
+        description = str(trigger["config"].get("description") or "Generated flow")
+        lines.extend(["from discord.ext import commands",
+                      "intents = discord.Intents.default()",
+                      "bot = commands.Bot(command_prefix='!', intents=intents)",
+                      f"@bot.tree.command(name={name!r}, description={description!r})",
+                      "async def flow_command(interaction: discord.Interaction):"])
+        emit_path(trigger["id"], "    ", set())
+        if not any("await interaction" in line for line in lines):
+            lines.append("    await interaction.response.send_message('Flow has no actions yet.')")
+        lines.extend(["", "async def main():",
+                      "    async with bot:",
+                      "        await bot.start('offline-simulated-token')"])
+    else:
+        custom_id = str(trigger["config"].get("custom_id") or "ticket:create")
+        lines.extend(["async def on_click(interaction, custom_id, values):",
+                      f"    if custom_id != {custom_id!r}:",
+                      "        return"])
+        emit_path(trigger["id"], "    ", set())
+        if not any("await interaction" in line for line in lines):
+            lines.append("    await interaction.response.send_message('Flow has no actions yet.')")
+    return "\n".join(lines)
+
+
 async def embeder_page(_request: web.Request) -> web.FileResponse:
     return web.FileResponse(EMBEDER_DIR / "index.html")
 
@@ -888,6 +1021,19 @@ async def bridge_design_to_code(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "code": code})
 
 
+async def save_design(request: web.Request) -> web.Response:
+    body = await request.json()
+    name = str(body.get("name") or "").strip()
+    if not name:
+        return web.json_response({"ok": False, "error": "design name is required"}, status=400)
+    try:
+        design = validate_project(body.get("design"))
+        _write_text_atomic(_design_path(name), json.dumps(design, indent=2))
+    except (TypeError, ValueError, web.HTTPBadRequest) as error:
+        return web.json_response({"ok": False, "error": str(error)}, status=400)
+    return web.json_response({"ok": True, "name": name})
+
+
 async def list_designs(_request: web.Request) -> web.Response:
     designs = []
     for path in sorted(_designs_dir().glob("*.discordv2proj.json")):
@@ -911,6 +1057,46 @@ async def get_design(request: web.Request) -> web.Response:
     except (OSError, TypeError, ValueError) as error:
         raise web.HTTPBadRequest(text=f"invalid project: {error}") from error
     return web.json_response(design)
+
+
+async def list_flows(_request: web.Request) -> web.Response:
+    flows = []
+    for path in sorted(_flows_dir().glob("*.flow.json")):
+        try:
+            flow = _validate_flow(json.loads(path.read_text(encoding="utf-8")))
+            flows.append({"name": path.name.removesuffix(".flow.json"),
+                          "nodes": len(flow["nodes"])})
+        except (OSError, TypeError, ValueError):
+            continue
+    return web.json_response({"flows": flows})
+
+
+async def get_flow(request: web.Request) -> web.Response:
+    path = _flow_path(request.match_info["name"])
+    if not path.is_file():
+        raise web.HTTPNotFound(text="no such flow")
+    try:
+        return web.json_response(_validate_flow(json.loads(path.read_text(encoding="utf-8"))))
+    except (OSError, TypeError, ValueError) as error:
+        raise web.HTTPBadRequest(text=f"invalid flow: {error}") from error
+
+
+async def save_flow(request: web.Request) -> web.Response:
+    body = await request.json()
+    name = str(body.get("name") or "").strip()
+    try:
+        flow = _validate_flow(body.get("flow"))
+        _write_text_atomic(_flow_path(name), json.dumps({**flow, "name": name}, indent=2))
+    except (TypeError, ValueError, web.HTTPBadRequest) as error:
+        return web.json_response({"ok": False, "error": str(error)}, status=400)
+    return web.json_response({"ok": True, "name": name})
+
+
+async def generate_flow(request: web.Request) -> web.Response:
+    try:
+        return web.json_response({"ok": True, "code": _flow_python(_validate_flow((await request.json()).get("flow")))})
+    except (TypeError, ValueError) as error:
+        return web.json_response({"ok": False, "error": str(error)}, status=400)
 
 
 async def get_state(request: web.Request) -> web.Response:
@@ -1874,6 +2060,11 @@ def build_app(*, auto_shutdown: bool = False, data_dir: Path | None = None) -> w
     app.router.add_post("/api/session/{sid}/scenario", run_scenario_route)
     app.router.add_get("/api/designs", list_designs)
     app.router.add_get("/api/designs/{name}", get_design)
+    app.router.add_post("/api/designs", save_design)
+    app.router.add_get("/api/flows", list_flows)
+    app.router.add_get("/api/flows/{name}", get_flow)
+    app.router.add_post("/api/flows", save_flow)
+    app.router.add_post("/api/flows/generate", generate_flow)
     app.router.add_post("/api/bridge/design-to-code", bridge_design_to_code)
     app.router.add_post("/api/session", create_session)
     app.router.add_get("/api/session/{sid}/state", get_state)

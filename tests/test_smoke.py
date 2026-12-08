@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 import discord
+import pytest
 
 import playground
 from playground import (
@@ -2576,6 +2577,59 @@ async def test_bridge_route_validates_before_generation():
     assert json.loads(response.body)["ok"] is True
     response = await server.bridge_design_to_code(_FakeReq(body={"design": {"version": 1, "tree": []}}))
     assert response.status == 400
+
+
+async def test_flow_validation_and_python_generation():
+    import main as server
+
+    flow = {"version": 1, "name": "ticket-flow", "nodes": [
+        {"id": "event", "type": "slash_command", "config": {"name": "ticket"}},
+        {"id": "send", "type": "send_message", "config": {"content": "created"}},
+    ], "edges": [{"source": "event", "target": "send"}]}
+    checked = server._validate_flow(flow)
+    code = server._flow_python(checked)
+    assert "@bot.tree.command(name='ticket'" in code
+    assert "await interaction.response.send_message('created')" in code
+    with pytest.raises(ValueError, match="exactly one trigger"):
+        server._validate_flow({**flow, "nodes": flow["nodes"][1:]})
+
+
+def test_button_flow_generation_has_condition_branches_and_missing_design_error(tmp_path, monkeypatch):
+    import main as server
+
+    monkeypatch.setattr(server, "DATA_DIR", tmp_path)
+    flow = {"version": 1, "name": "ticket-button", "nodes": [
+        {"id": "button", "type": "button_interaction", "config": {"custom_id": "ticket:create"}},
+        {"id": "check", "type": "check_condition", "config": {"equals": "ticket:create"}},
+        {"id": "reply", "type": "reply", "config": {"content": "Ticket created."}},
+    ], "edges": [
+        {"source": "button", "target": "check"},
+        {"source": "check", "target": "reply", "when": "true"},
+    ]}
+    code = server._flow_python(server._validate_flow(flow))
+    assert "async def on_click" in code
+    assert 'if custom_id == "ticket:create":' in code
+    assert "Ticket created." in code
+    missing = {"version": 1, "nodes": [
+        {"id": "cmd", "type": "slash_command", "config": {"name": "ticket"}},
+        {"id": "design", "type": "send_design", "config": {"design": "missing"}},
+    ], "edges": [{"source": "cmd", "target": "design"}]}
+    with pytest.raises(ValueError, match="missing design reference"):
+        server._flow_python(server._validate_flow(missing))
+
+
+async def test_generated_design_flow_executes_in_simulator():
+    import main as server
+
+    flow = {"version": 1, "nodes": [
+        {"id": "cmd", "type": "slash_command", "config": {"name": "ticket"}},
+        {"id": "design", "type": "send_design", "config": {"design": "Club Welcome"}},
+    ], "edges": [{"source": "cmd", "target": "design"}]}
+    session = Session("generated-flow")
+    await run_script(session, server._flow_python(server._validate_flow(flow)))
+    await dispatch_command(session, "ticket", {})
+    message = last_msg(session)
+    assert message and message["v2"] and message["v2"][0]["children"]
 
 
 async def test_bridge_design_to_code():

@@ -159,8 +159,10 @@ Open a ticket and pick a category — a moderator will join your channel within 
       body: JSON.stringify({ design: d, save: name }),
     }).then(function (r) { return r.json(); }).then(function (data) {
       if (!data.ok) { alert(data.error || "Bridge failed"); return; }
-      // Deliver via the playground's own autosave key: same-origin tabs hear the
-      // storage event, so the editor updates even if the popup never loads.
+      if (window.parent !== window) {
+        window.parent.postMessage({ type: "scriptplayground:design-generated", design: d, code: data.code, name: name }, window.location.origin);
+        return;
+      }
       localStorage.setItem("pg-code", data.code);
       var win = window.open("/", "scriptplayground");
       if (!win) {
@@ -170,6 +172,26 @@ Open a ticket and pick a category — a moderator will join your channel within 
       alert("Bridge unreachable — open this builder through the playground server (" + window.location.origin + "/embeder).");
     });
   }
+  window.addEventListener("message", function (event) {
+    if (event.origin !== window.location.origin || !event.data || event.data.type !== "scriptplayground:design-load") return;
+    var loaded = event.data.design;
+    if (!loaded || !Array.isArray(loaded.tree)) return;
+    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(loaded));
+    window.location.reload();
+  });
+  function loadDesignFromQuery() {
+    var name = new URLSearchParams(window.location.search).get("design");
+    if (!name) return;
+    fetch("/api/designs/" + encodeURIComponent(name)).then(function (r) {
+      return r.ok ? r.json() : null;
+    }).then(function (loaded) {
+      if (!loaded || !Array.isArray(loaded.tree)) return;
+      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(loaded));
+      window.history.replaceState(null, "", window.location.pathname + "?studio=1");
+      window.location.reload();
+    });
+  }
+  loadDesignFromQuery();
   function mount() {
     if (document.getElementById("pg-bridge-btn")) return;
     var btn = document.createElement("button");

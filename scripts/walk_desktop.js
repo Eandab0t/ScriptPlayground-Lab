@@ -12,13 +12,16 @@
 const { _electron: electron } = require("playwright");
 const { execSync } = require("child_process");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 const ROOT = path.join(__dirname, "..");
 const PACKAGED = process.argv.includes("--packaged");
 const PACKAGED_EXE = path.join(ROOT, "release", "win-unpacked", "ScriptPlayground.exe");
 const DATA_DIR = path.join(ROOT, ".test-artifacts", PACKAGED ? "desktop-walk-packaged" : "desktop-walk");
-const ELECTRON_PROFILE = path.join(DATA_DIR, "electron-user-data");
+// Chromium refuses to create its singleton lock in some managed workspace
+// mounts; the profile is disposable test state and belongs in the OS temp dir.
+const ELECTRON_PROFILE = path.join(os.tmpdir(), `scriptplayground-walk-${PACKAGED ? "packaged" : "dev"}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Any running process whose command line mentions the app URL in a browser
@@ -74,6 +77,7 @@ function serverProcessCount() {
   // so seed a disposable data dir with the showcase bot in both modes.
   fs.rmSync(DATA_DIR, { recursive: true, force: true });
   fs.mkdirSync(path.join(DATA_DIR, "bots"), { recursive: true });
+  fs.rmSync(ELECTRON_PROFILE, { recursive: true, force: true });
   fs.cpSync(path.join(ROOT, "bots", "showcase_bot"), path.join(DATA_DIR, "bots", "showcase_bot"), { recursive: true });
 
   console.log("== browser sweep BEFORE ==", JSON.stringify(browserWindowProcesses(port)));
@@ -87,7 +91,10 @@ function serverProcessCount() {
   console.log("launching Electron app…", PACKAGED ? `(packaged: ${PACKAGED_EXE})` : "(dev)" );
   const app = await electron.launch(
     PACKAGED
-      ? { executablePath: PACKAGED_EXE, args: [`--user-data-dir=${ELECTRON_PROFILE}`], env: { ...process.env } }
+      // The managed desktop runner has no Chromium sandbox broker. Keep this
+      // test-only flag scoped to the verifier; the packaged launcher remains
+      // unchanged for normal users.
+      ? { executablePath: PACKAGED_EXE, args: ["--no-sandbox", `--user-data-dir=${ELECTRON_PROFILE}`], env: { ...process.env } }
       : { args: [`--user-data-dir=${ELECTRON_PROFILE}`, path.join(ROOT)], env: { ...process.env } },
   );
   const win = await app.firstWindow();
