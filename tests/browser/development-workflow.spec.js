@@ -72,7 +72,14 @@ async function createPythonWorkspace(name) {
 }
 
 async function connectAndRun(page, workspaceName) {
-  await page.evaluate(() => loadWorkspaces());
+  // The page loads the workspace list on boot. Wait for the list and for the
+  // folder this test just made, and reload it if an in-flight boot response
+  // replaces the options after they appear.
+  await expect.poll(async () => {
+    await page.evaluate(() => loadWorkspaces());
+    return page.locator(`#workspace-select option[value="${workspaceName}"]`).count();
+  }, { timeout: 60000, message: `workspace ${workspaceName} did not appear in the workspace list` }).toBe(1);
+  await page.locator("#workspace-select:not(:disabled)").waitFor({ timeout: 60000 });
   await page.locator("#workspace-select").selectOption(workspaceName);
   await page.locator("#btn-connect").click();
   await page.getByRole("button", { name: "▶ Run", exact: true }).click();

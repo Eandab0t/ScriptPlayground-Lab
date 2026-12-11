@@ -3098,10 +3098,13 @@ function updateWorkspaceFiles(files, selected = activeEntry) {
   syncWorkspaceUI();
 }
 
+let workspaceLoadSeq = 0;
 async function loadWorkspaces() {
+  const seq = ++workspaceLoadSeq;
   const res = await fetch("/api/workspaces");
   if (!res.ok) throw new Error("Could not load workspaces.");
   const items = (await res.json()).workspaces;
+  if (seq !== workspaceLoadSeq) return;
   const select = $("#workspace-select");
   select.innerHTML = '<option value="">connect a folder…</option>';
   for (const item of items) {
