@@ -2312,7 +2312,10 @@ const click = async (mid, cid, values) => {
   return result;
 };
 let userChange = 0;
+const avatarCache = new Map();
 function initialAvatar(name, color) {
+  const key = name + "|" + color;
+  if (avatarCache.has(key)) return avatarCache.get(key);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 96;
   const context = canvas.getContext("2d");
@@ -2323,7 +2326,9 @@ function initialAvatar(name, color) {
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillText(Array.from(name)[0]?.toUpperCase() || "?", 48, 50);
-  return canvas.toDataURL("image/png");
+  const url = canvas.toDataURL("image/png");
+  avatarCache.set(key, url);
+  return url;
 }
 function setAvatar(element, member = {}, index = 0) {
   const name = member.display_name || member.name || "?";
