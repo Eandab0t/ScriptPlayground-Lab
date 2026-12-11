@@ -1,12 +1,14 @@
 name: CI
 
-# Desktop flow on every push: the Windows job boots the real Electron shell
-# via scripts/walk_desktop.js. PRs run everything too; pushes to main run the
-# same (cheap, fully offline) pipeline. No jobs need network egress beyond
-# package installation.
+# Desktop flow on every change: the Windows job boots the real Electron shell
+# via scripts/walk_desktop.js. Pull requests run the full development pipeline
+# once; a branch push does not also start it, because a PR already does. Pushes
+# run on main and on tags only, so the same commit is not tested twice. No jobs
+# need network egress beyond package installation.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
+    tags: ["v*"]
   pull_request:
 
 concurrency:
@@ -181,8 +183,9 @@ jobs:
     # bundled node_shim. This job builds the real artifact and walks that exact
     # binary, which is the release check docs/DESKTOP_BUILD.md describes.
     #
-    # Push-only on purpose: `npm run dist` is minutes of CPU for a check that
-    # only matters once the tree is heading somewhere. PRs get the dev walk.
+    # Main and tags only, through the push trigger above: `npm run dist` is
+    # minutes of CPU for a check that only matters once the tree is heading
+    # somewhere. PRs get the dev walk instead.
     if: github.event_name == 'push'
     runs-on: windows-latest
     steps:
