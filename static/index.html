@@ -855,7 +855,7 @@
       </div>
       <div id="design-layout">
         <aside id="design-library"><div class="flow-property-title">Project assets</div><p class="settings-row-copy">Designs stay in the project data directory and keep the authoritative DiscordEmbeder format.</p></aside>
-        <div id="design-main"><iframe id="design-frame" title="DiscordEmbeder Components V2 builder" src="/embeder?studio=1"></iframe>
+        <div id="design-main"><iframe id="design-frame" title="DiscordEmbeder Components V2 builder" data-src="/embeder?studio=1"></iframe>
           <div id="design-output"><textarea id="design-code" readonly></textarea><div><button id="design-insert" class="lib-btn" type="button">Insert into Code</button><button id="design-copy" class="lib-btn" type="button">Copy Python</button></div></div>
         </div>
       </div>
@@ -1156,7 +1156,11 @@ function setStudioView(view) {
   document.body.classList.toggle("studio-wide", view !== "code");
   document.querySelectorAll("#editor-pane > :not(#flow-panel):not(#design-panel):not(#simulator-panel)").forEach((item) => item.hidden = view !== "code");
   if (view === "flows") { loadFlows(); loadDesignOptions(); renderFlow(); }
-  if (view === "designs") loadDesigns();
+  if (view === "designs") {
+    const frame = $("#design-frame");
+    if (!frame.getAttribute("src")) frame.src = frame.dataset.src;
+    loadDesigns();
+  }
   $("#studio-status").textContent = view === "simulator" ? "SIMULATOR · LIVE" : `LOCAL · ${view.toUpperCase()}`;
 }
 document.querySelectorAll(".studio-tab").forEach((tab) => tab.onclick = () => setStudioView(tab.dataset.studioView));
