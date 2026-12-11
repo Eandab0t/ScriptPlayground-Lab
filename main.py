@@ -368,7 +368,9 @@ def _notify_event(session: Session, kind: str, payload: dict) -> None:
 
 
 async def index(_request: web.Request) -> web.FileResponse:
-    return web.FileResponse(STATIC_DIR / "index.html")
+    response = web.FileResponse(STATIC_DIR / "index.html")
+    response.enable_compression()
+    return response
 
 
 async def health(_request: web.Request) -> web.Response:
