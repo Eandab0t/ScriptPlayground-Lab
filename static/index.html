@@ -2384,6 +2384,37 @@ $("#profile-nickname-save").onclick = async () => {
 window.addEventListener("click", (event) => { if (!$("#profile-card").contains(event.target) && !event.target.closest(".member-row,.msg-avatar,.msg-author-button")) closeProfile(); });
 window.addEventListener("keydown", (event) => { if (event.key === "Escape") { closeProfile(); closeProfileSettings(); closeEmojiPicker(); closeUserSettings(); closeCtxMenu(); closeQuickSwitcher(); } });
 
+const FOCUSABLE = "button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
+const dialogOpener = new WeakMap();
+function openDialog(overlay, initial) {
+  dialogOpener.set(overlay, document.activeElement);
+  overlay.classList.add("open");
+  const focusTarget = initial || overlay.querySelector(`[role="dialog"] ${FOCUSABLE}`);
+  if (focusTarget) focusTarget.focus();
+}
+function closeDialog(overlay) {
+  if (!overlay.classList.contains("open")) return;
+  overlay.classList.remove("open");
+  const opener = dialogOpener.get(overlay);
+  dialogOpener.delete(overlay);
+  if (opener && opener.isConnected) opener.focus();
+}
+function openModalOverlay() {
+  return [...document.querySelectorAll("#settings-overlay.open, #user-settings-overlay.open, #new-channel-overlay.open")].at(-1) || null;
+}
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Tab") return;
+  const overlay = openModalOverlay();
+  const dialog = overlay && overlay.querySelector('[role="dialog"]');
+  if (!dialog) return;
+  const items = [...dialog.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length);
+  if (!items.length) return;
+  const first = items[0], last = items.at(-1);
+  if (!dialog.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+  else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+});
+
 async function setActiveUser(userId) {
   const res = await fetch(`/api/session/${SID}/user`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_id: userId }) });
   const data = await res.json();
@@ -2411,10 +2442,9 @@ function openProfileSettings(member = null, addNew = false) {
   field("status").value = member?.status || "online";
   field("username").readOnly = !addNew;
   $("#settings-save").textContent = addNew ? "Add user" : "Save profile";
-  $("#settings-overlay").classList.add("open");
-  field("username").focus();
+  openDialog($("#settings-overlay"), field("username"));
 }
-function closeProfileSettings() { $("#settings-overlay").classList.remove("open"); settingsTarget = null; }
+function closeProfileSettings() { closeDialog($("#settings-overlay")); settingsTarget = null; }
 $("#add-user").onclick = () => openProfileSettings(null, true);
 $("#edit-profile").onclick = () => {
   const member = lastState?.member_details?.find((entry) => entry.id === lastState.user.id);
@@ -3815,9 +3845,9 @@ function showSettingsPane(pane) {
 function openUserSettings(pane = "account") {
   if (lastState) syncUserSettings(lastState, activeStateUser(lastState));
   showSettingsPane(pane);
-  $("#user-settings-overlay").classList.add("open");
+  openDialog($("#user-settings-overlay"));
 }
-function closeUserSettings() { $("#user-settings-overlay").classList.remove("open"); }
+function closeUserSettings() { closeDialog($("#user-settings-overlay")); }
 async function loadUpdateCenter(forceCheck) {
   const box = $("#uc-resources"), result = $("#uc-result");
   try {
@@ -4091,8 +4121,8 @@ function startThreadDialog(channelId) {
   post("threads", { channel_id: channelId, name });
 }
 
-function openNewChannelDialog() { $("#new-channel-overlay").classList.add("open"); $("#nc-name").value = ""; $("#nc-topic").value = ""; $("#nc-name").focus(); }
-function closeNewChannelDialog() { $("#new-channel-overlay").classList.remove("open"); }
+function openNewChannelDialog() { $("#nc-name").value = ""; $("#nc-topic").value = ""; openDialog($("#new-channel-overlay"), $("#nc-name")); }
+function closeNewChannelDialog() { closeDialog($("#new-channel-overlay")); }
 $("#nc-cancel").onclick = closeNewChannelDialog;
 $("#new-channel-overlay").onclick = (event) => { if (event.target.id === "new-channel-overlay") closeNewChannelDialog(); };
 $("#nc-create").onclick = async () => {
