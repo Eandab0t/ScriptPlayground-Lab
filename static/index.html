@@ -37,8 +37,8 @@
   }
   #timeline .msg-body, .embed-inner, .inspect-detail, #inspect-json, .console-line { user-select: text; }
   button, input, select, textarea { font-family: var(--font-ui); }
-  #app { display: grid; grid-template-columns: 72px 300px 1fr 480px; grid-template-rows: 42px 1fr; height: 100vh; }
-  #studio-toolbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; min-height: 42px; padding: 6px 12px; background: #191a1f; border-bottom: 1px solid var(--border); z-index: 5; }
+  #app { display: grid; grid-template-columns: 72px 300px 1fr 480px; grid-template-rows: auto 1fr; height: 100vh; }
+  #studio-toolbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; row-gap: 4px; align-items: center; gap: 14px; min-height: 42px; padding: 6px 12px; background: #191a1f; border-bottom: 1px solid var(--border); z-index: 5; }
   #studio-toolbar .studio-brand { color: var(--txt-head); font-size: 13px; font-weight: 800; letter-spacing: .02em; }
   #studio-toolbar .studio-project { min-width: 160px; background: var(--bg0); color: var(--txt); border: 1px solid var(--border); padding: 5px 7px; }
   #studio-tabs { display: flex; gap: 2px; }
