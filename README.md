@@ -312,7 +312,7 @@ main.py           aiohttp server: sessions API + static UI + embeder + bridge
 playground.py     the mock layer: fixtures, MockInteraction/Message/Channel,
                   serializer (discord.py objects -> UI JSON), script runner
 bridge.py         design payload -> runnable discord.py (port of the builder's exporter)
-static/index.html single-file frontend (no build step, no CDN)
+static/index.html single-file frontend (no build step, no CDN); sent with gzip
 embeder/          vendored DiscordEmbeder build + bridge fragment + README
 scripts/          the library: demo (default) + poll_bot + ticket_panel
 scripts/designs/  saved builder projects (.discordv2proj.json)
