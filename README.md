@@ -1,325 +1,343 @@
 # ScriptPlayground
 
 [![CI](https://github.com/Eandab0t/ScriptPlayground-Lab/actions/workflows/ci.yml/badge.svg)](https://github.com/Eandab0t/ScriptPlayground-Lab/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)](https://www.python.org/)
+[![Discord.py](https://img.shields.io/badge/discord.py-2.7.1-5865F2)](https://discordpy.readthedocs.io/)
+[![Desktop](https://img.shields.io/badge/platform-Windows%20%7C%20Electron-4B8BB4)](https://www.electronjs.org/)
 
-A **local Discord bot UI playground** with no Discord connection by default. The simulator makes no Discord API calls; optional OAuth signs in with `identify`, and Embeder's explicit webhook test-send posts to the URL you enter. Scripts run as ordinary Python with your account's permissions—not sandboxed—and can access local files, the network, and available credentials. Run only code you trust. The UI uses Discord's dark palette and `gg sans`/Discord's standard fallback font stack. The chat shell includes an informational member rail, animated message/channel surfaces, and a reduced-motion fallback; editor and developer tools remain ScriptPlayground surfaces.
+**ScriptPlayground** is a local development environment for testing Discord bot interfaces and bot behavior without connecting to Discord.
 
-Write plain `discord.py` code in the web editor, press **Run**, and see exactly what your bot would post: embeds, buttons, select menus, and modals, rendered in a Discord-styled chat. Then use the UI: click the buttons, pick from the selects, fill in the modals, or type `/` for the **slash-command palette** — your code's handlers run against mocked `Interaction` objects.
+Write and run ordinary `discord.py` or `discord.js` code, preview embeds and Components V2, interact with buttons and selects, submit modals, run slash commands, and replay saved scenarios in a Discord-style web or desktop interface.
 
-```
-┌─────────────┬──────────────────────┬──────────────────┐
-│  channels   │  # playground        │  members │ bot.py │
-│  (live —    │  the viewed          │  live    │ your code│
-│  switch!)   │  channel, live       │          │ console  │
-└─────────────┴──────────────────────┴──────────────────┘
-```
+> [!WARNING]
+> ScriptPlayground executes code with the permissions of the current operating-system user. Scripts are not sandboxed and may read local files, access the network, or use available credentials. The local HTTP server is loopback-only and is not intended for remote deployment. Run only code you trust.
 
-## Quick start
+## Highlights
 
-Requires Python 3.11 or newer (tested on 3.11 and 3.12). The floor is set by
-the runtime, not by preference: `aiohttp 3.14` requires `>=3.10`, and the
-runtime uses `asyncio.timeout()`, which is 3.11+. From the project root:
+- **Offline Discord simulation** — no gateway or REST connection to Discord
+- **Real discord.py integration** — bots run in isolated worker processes with mock transport
+- **Discord.js workspaces** — run supported JavaScript bot folders through a bundled Node shim
+- **Interactive UI preview** — embeds, Components V2, buttons, selects, modals, attachments, and slash commands
+- **Scenario replay** — run repeatable JSON sequences for messages and interactions
+- **Desktop shell** — native Electron window with tray and notification support
+- **DiscordEmbeder** — vendored visual Components V2 design builder
+- **Environment inspection** — discover workspace dotenv files and redact secret values
 
-```bash
-python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-# macOS/Linux: source .venv/bin/activate
-python -m pip install -r requirements.txt
-python main.py            # opens http://127.0.0.1:8741 in your browser
-```
+## Quick Start
 
-Options: `--port 8741`, `--host 127.0.0.1`, `--no-browser`. If you change the port or host, use that address for the UI and `/embeder` (for example, `http://127.0.0.1:8742/embeder`). The packaged exe accepts `--port` and `--data-dir` but not `--no-browser`; set the environment variable `SCRIPTPLAYGROUND_NO_BROWSER=1` instead.
+### Desktop app
 
-### Browser regression tests
+The primary desktop experience is Electron.
 
-Install the browser-test dependencies and Chromium once, then run the user-switching/profile-editing UI checks:
+**Windows release build:**
 
-```bash
+```powershell
 npm install
-npx playwright install chromium
-npm run test:browser
+npm run dist
 ```
 
-Playwright starts a local simulator server for the tests; no Discord account or external service is used.
-
-## Desktop app (Electron)
-
-`npm install && npm start` runs ScriptPlayground as a **real desktop application** (requires Node 24, the version CI tests, and Python 3.11+ with the project dependencies): one native window, a taskbar icon, its own process - no browser tabs. The Electron shell starts the Python server headlessly (`python -X utf8 main.py --no-browser`), opens a single window pointed at it, and shuts the server down when the window closes. If a healthy ScriptPlayground server is already on the port (verified via `/api/health`), the shell attaches to it instead of spawning a second one, so relaunching the app never piles up windows and running bots never opens anything outside the app; an unrelated service on the port is skipped for the next free port. Same-origin popups (the Embeder builder) stay inside the window; external links (Discord OAuth sign-in) open in the system browser.
-
-Environment knobs: `SCRIPTPLAYGROUND_PYTHON` (interpreter path), `SCRIPTPLAYGROUND_PORT` (base port; the shell scans upward if it is busy), `SCRIPTPLAYGROUND_NO_SERVER=1` (attach-only dev mode). Build the distributable with `npm run dist` — it compiles the server bundle via PyInstaller (`ScriptPlayground-server.spec`) and packages everything with electron-builder; output lands in `release/win-unpacked/`, with the server, `static/`, `embeder/`, `scripts/`, `assets/`, and `node_shim/` shipped as read-only resources and user data kept in `%LOCALAPPDATA%\ScriptPlayground` (override with `--data-dir` / `SCRIPTPLAYGROUND_DATA_DIR`).
-
-### Legacy launchers
-
-The optional Windows executable bundle is built with `scripts/build_windows.ps1`; see `docs/DESKTOP_BUILD.md` for packaging and data-location details. To use the Python launcher instead, double-click `ScriptPlayground.bat`. It activates `.venv` when present, then runs `python launcher.py` in the same console. Chrome/Edge app mode is preferred; if unavailable or delegated without a connected UI, the default browser opens. In launcher mode, shutdown tracking starts only after a UI WebSocket connects and stops the server when there are no connected UI tabs across all sessions for five seconds (checked every two seconds). Plain `python main.py` keeps running as before. If the port is occupied, a ScriptPlayground health marker opens the existing URL; another service produces a clear error.
-
-#### App-mode shutdown detection (launcher.py)
-
-The launcher does not use the spawned Edge/Chrome process as proof that the window closed: those browsers can delegate app-mode launches to an already-running instance and exit while the app window remains open. A child that exits in under two seconds leaves the server running if a UI WebSocket has connected; if no UI has connected yet, the launcher opens the URL in the default browser. Browser process scanning is not used to decide shutdown.
-
-Shutdown is based on the app's existing `WS_CLIENTS` sets across all sessions. Tracking starts at the first UI WebSocket connection; after the last connected tab disconnects, the launcher requests shutdown once the global client count remains zero for five seconds, polling about every two seconds. Keeping this global is intentional: a second app tab/session must keep the shared server alive. Closing all browser windows disconnects their tabs; killing the browser process is also expected to disconnect them. Plain `python main.py` does not enable this automatic shutdown behavior.
-
-When using a packaged exe, scripts, workspaces, scenarios, and designs are stored under `%LOCALAPPDATA%\ScriptPlayground` on Windows and survive upgrades. `--data-dir PATH` / `SCRIPTPLAYGROUND_DATA_DIR` can override this location. A first launch seeds built-in scripts, scenarios, and designs without replacing user files.
-
-The release bundle is `dist/ScriptPlayground/`; run `ScriptPlayground.exe` inside it. To create a shortcut, right-click `ScriptPlayground.bat` → **Show more options** → **Create shortcut**. Open shortcut **Properties → Change Icon…**, browse to `assets/icon.ico`, and select it.
-
-For Linux desktops, save this as `~/.local/share/applications/scriptplayground.desktop` (replace `/path/to/ScirptPlayground` with this checkout's absolute path; use `launcher.py` from your activated project venv if applicable):
-
-```ini
-[Desktop Entry]
-Type=Application
-Name=ScriptPlayground
-Comment=Local Discord bot UI playground
-Exec=/path/to/ScriptPlayground/.venv/bin/python /path/to/ScriptPlayground/launcher.py
-Path=/path/to/ScirptPlayground
-Icon=/path/to/ScirptPlayground/assets/icon.svg
-Terminal=true
-Categories=Development;IDE;
-```
-
-## Beta status and support
-
-This checkout is a **1.0 release candidate**. The `v0.9.0-baseline` tag marks the audit starting point, not this current worktree. Requires Python 3.11+ (tested on 3.11 and 3.12) and discord.py 2.6+ for Components V2. Windows is the most-exercised platform (the CI desktop and packaged-release walks run there); the server and browser suites also run on Linux in CI; macOS is untested. Known limits: one simulated guild with fixed fixture users and roles; no Discord gateway, REST bot transport, or voice; Python scripts are not isolated; and the UI is dark-first and desktop-oriented.
-
-Use the support or issue-reporting channel provided by whoever supplied this checkout; this README does not assume a public issue-tracker URL. Include your OS, Python version, launch command, a traceback, and a minimal reproduction. Remove tokens, client secrets, cookies, and webhook URLs from reports.
-
-### Optional Discord identity sign-in
-
-Offline simulation remains the default. To enable the optional **Sign in with Discord** link, configure these server-side environment variables before launch and register the exact callback URI in the Discord developer portal:
+The release is created at:
 
 ```text
-DISCORD_CLIENT_ID=your-application-client-id
-DISCORD_CLIENT_SECRET=your-application-client-secret
-DISCORD_REDIRECT_URI=http://127.0.0.1:8741/auth/discord/callback
+release\win-unpacked\ScriptPlayground.exe
 ```
 
-The server uses Discord's authorization-code flow with the `identify` scope only. It validates a short-lived, single-use OAuth state, keeps the code exchange and identity request server-side, and stores only an in-memory identity session behind an HttpOnly cookie; that session disappears when the server restarts. It does not request `guilds`, connect the simulator to Discord, or expose the client secret/access token to the browser. Provider failures return a generic error. The production `python main.py` entry point omits the callback query string from aiohttp access logs so authorization `code` and `state` values are not logged; callers embedding `build_app()` must configure the same `_AccessLogger` explicitly. Without all three variables, the link reports **Offline mode** and no OAuth request is made.
+For development:
 
-## DiscordEmbeder (Components V2 builder)
+```powershell
+npm install
+npm start
+```
 
-The [DiscordEmbeder](https://github.com/Eandab0t/DiscordEmbeder) visual
-Components V2 builder ships alongside the playground: open
-**http://127.0.0.1:8741/embeder** (or the ✦ button in the chat header; use your configured host and port if changed). Its built files are vendored here; the upstream checkout remains authoritative. To refresh after building that checkout, run from the ScriptPlayground root and pass its path:
+Electron uses Node.js 24 and requires Python 3.11 or newer with the Python dependencies installed. See [Desktop build documentation](docs/DESKTOP_BUILD.md) for packaging details.
+
+### Browser
+
+**Requirements**
+
+- Python 3.11 or newer
+- A virtual environment is recommended
+
+**Windows**
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python main.py
+```
+
+**macOS or Linux**
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python main.py
+```
+
+The server opens `http://127.0.0.1:8741` by default.
+
+```text
+main.py options:
+  --host 127.0.0.1
+  --port 8741
+  --no-browser
+  --data-dir PATH
+```
+
+Example:
+
+```bash
+python main.py --host 127.0.0.1 --port 8742 --no-browser
+```
+
+## Running a Bot
+
+### Discord Bot Mode
+
+Paste an ordinary bot into the editor and press **Run**:
+
+```python
+import discord
+from discord.ext import commands
+
+intents = discord.Intents.default()
+bot = commands.Bot(command_prefix="!", intents=intents)
+
+@bot.event
+async def on_ready():
+    print(f"Logged in as {bot.user}")
+
+@bot.command()
+async def ping(ctx):
+    await ctx.send("Pong!")
+
+bot.run("fake-token")
+```
+
+ScriptPlayground detects `commands.Bot`, `discord.Client`, and `bot.run(...)` usage and routes the source through the bot runtime.
+
+The bot runs in an isolated worker process with its own event loop and filesystem sandbox. Discord gateway and REST traffic is intercepted; bot code never sends live traffic to Discord.
+
+### Script Mode
+
+Script Mode is intended for fast UI and interaction prototyping:
+
+```python
+async def main():
+    await send("Hello from ScriptPlayground")
+
+async def on_message(message):
+    if message.content == "!ping":
+        await message.reply("Pong!")
+
+async def on_click(interaction, custom_id, values):
+    if custom_id == "confirm":
+        await interaction.response.send_message("Confirmed")
+```
+
+Script Mode exposes these hooks:
+
+| Hook | Description |
+|---|---|
+| `async def main()` | Runs once when the script starts |
+| `async def on_message(message)` | Runs for chat-composer messages |
+| `async def on_click(interaction, custom_id, values)` | Runs for button and select interactions |
+| `async def on_submit(interaction, values, modal_id)` | Runs when a modal is submitted |
+| `@app_commands.command()` | Defines a slash command discovered from the source |
+
+Injected helpers include `send`, `print`, `client`, `discord`, and `Session`.
+
+For mode routing, event semantics, and execution limits, read [Discord compatibility](docs/COMPATIBILITY.md).
+
+## Bot Workspaces
+
+A workspace is a bot folder containing an entry file:
+
+```text
+bots/
+└── ExampleBot/
+    ├── bot.py
+    ├── cogs/
+    └── .env.example
+```
+
+Connect the folder with **Bot folder → Connect**. ScriptPlayground detects `main.py` or `bot.py`, loads the entry file, and runs the complete project offline.
+
+Workspace support includes:
+
+- discord.py setup hooks and cog loading
+- Slash commands, Views, and Modals
+- Message and gateway event dispatch
+- dotenv discovery with secret redaction
+- Python and Node.js bot folders
+
+Live bot tokens are replaced with a placeholder when projects are copied into the worker sandbox. Missing environment values and secret names are visible in the **Env** panel, but secret values are never displayed.
+
+## DiscordEmbeder
+
+Open the Components V2 builder at:
+
+```text
+http://127.0.0.1:8741/embeder
+```
+
+Use **Test in playground** to send the current design to the editor. Saved designs use `.discordv2proj.json` files under `scripts/designs/`.
+
+The vendored builder is a local build of [DiscordEmbeder](https://github.com/Eandab0t/DiscordEmbeder). Refresh it from another Embeder checkout with:
 
 ```bash
 python scripts/vendor_embeder.py "path/to/DiscordEmbeder"
 ```
 
-### The bridge
+## Scenarios
 
-- **▶ Test in playground** (floating button in the builder) sends the current
-  design to `/api/bridge/design-to-code`, saves it under
-  `scripts/designs/<name>.discordv2proj.json`, generates runnable discord.py
-  (`ui.LayoutView` — a faithful port of the builder's own exporter, see
-  `bridge.py`), and hands it to the playground editor through shared browser
-  storage.
-- **✦ Design** (editor library bar) imports any saved design from the library
-  the same way. Project files are the builder's own `.discordv2proj.json`.
-- **V2 in the timeline** — messages sent with a `LayoutView` render as real
-  Components V2: accent containers, sections with thumbnails, galleries,
-  separators, spoiler blur, and *clickable* buttons/selects nested anywhere in
-  the tree (they dispatch `on_click` exactly like classic components).
-- The builder's webhook test-send is untouched — it still POSTs straight from
-  the browser to whatever webhook you paste.
-
-## Folder workspaces and visual blocks
-
-Put a bot folder under `bots/<name>/` with a `main.py` or `bot.py` entry file, then choose it in
-**Bot folder → 📂 Connect** (the entry file is detected automatically and loaded into the editor).
-Pressing **Run** on a connected folder boots the **whole bot project offline**: the real `discord.py`
-login flow runs against a fake REST transport, so `setup_hook`, cog loading, `tree.sync`, `on_ready`,
-cog listeners, slash commands, component clicks, modals, and `on_message` handlers all run through
-discord.py's own dispatch — no network is ever touched. That is the *supported* surface listed in
-`docs/COMPATIBILITY.md`, not the whole Discord API: the simulated world is deterministic and
-deliberately incomplete (no typing, presence, bulk-delete gateway events, or real voice),
-and each claim in that file is backed by an end-to-end test. Live tokens are scrubbed from the
-copied sandbox (`.env` and hardcoded values in source files) and replaced with a placeholder.
-
-Node bots work too: a folder whose `package.json` depends on `discord.js` runs through a bundled
-`discord.js` shim (no `npm install` needed — requires `node` on PATH). Slash commands, embeds,
-mention-triggered and ragebait replies all flow into the same simulator timeline. Entries may call
-`asyncio.run(bot.start(…))` (Python) or use `Events.*` constants and option builders (Node).
-
-The **Env** developer tab shows a project's configuration discovery: dotenv files found
-(`.env`, `.env.example`, `.env.local`, `.env.development`, `.env.production`), which variables each
-declares, which are provided, and which declared variables are missing. Secret-looking variables
-(names containing `TOKEN`, `SECRET`, `PASSWORD`, `API_KEY`, `PRIVATE_KEY`, …) are always redacted —
-only names and presence are shown, never values. Bot tokens are replaced with a placeholder at run
-time regardless of what the project's `.env` contains.
-
-The editor can still run a single connected file the old way; **Save** writes
-back to that folder. **🧱 Blocks** is a dependency-free starter canvas for message text,
-embed title/description/color, and one button. **Apply to code** generates ordinary discord.py
-that can be edited further, run, and previewed in the chat.
-
-This is intentionally a small bridge, not a full VS Code clone. Blockly is the natural next
-step if the block language grows: its official workflow serializes workspace JSON and generates
-code. Monaco is the natural code-editor upgrade if multi-file IntelliSense becomes necessary.
-
-## Script library
-
-The bar above the editor is a small local library backed by the `scripts/`
-folder:
-
-- **Load** — pick a script in the dropdown to drop it into the editor.
-- **Save** — stores the editor contents under a name (prompts; saving over an
-  existing name updates it). Names may use letters, digits, spaces, `-`, `_`.
-- **Delete** — removes the loaded script from the library.
-
-Three scripts ship with the playground:
-
-| Script | Shows off |
-|---|---|
-| ★ `demo` | the whole surface: embeds, files-as-media, selects, modals, chat handlers, slash commands |
-| `poll_bot` | `/poll` creates a live poll; voting edits the embed in place |
-| `ticket_panel` | button handlers that create `#ticket-N` channels and close them again |
-
-The ★ marks `demo`, the default script loaded on a fresh page.
-
-## Saved scenarios
-
-Run a script or hosted bot first, then open **Scenarios** in the toolbar to edit, save, or replay a version-1 JSON scenario against that session. Replay uses the current handlers and adds its messages/interactions to the live session; it does not reset the timeline. `Greeting` and `Profile-aware greeting` starter scenarios are included; saved files live in `scripts/scenarios/`. The profile-aware example changes Alice and Bob's simulated profiles, replays the greeting handler as both users, then asserts their replies and actor events. Its profile changes persist in the session after replay.
+Scenarios are repeatable, versioned JSON sequences stored in `scripts/scenarios/`.
 
 ```json
 {
   "version": 1,
   "name": "Greeting",
   "steps": [
-    {"action": "message", "content": "!hello", "as": "Alice"},
-    {"assert": "message_exists", "content": "Hello, <@111111111111111111>!"}
+    {
+      "action": "message",
+      "content": "!hello",
+      "as": "Alice"
+    },
+    {
+      "assert": "message_exists",
+      "content": "Hello"
+    }
   ]
 }
 ```
 
-Actions can send a message, click a component, submit a modal, invoke a command, update a simulated profile, assign roles, or configure channel permission overwrites. Use `as` with a fixture/custom username, display name, or ID to choose the actor for message/click/submit/command actions. A `profile` action takes `user` plus a partial `profile` object (`username`, `display_name`, `bio`, `avatar_url`, `banner_url`, `accent_color`, `status`). A `roles` action takes `user` plus `add` and/or `remove` arrays of role names or IDs; `@everyone` is automatic. A `permissions` action takes `channel`, `target` (role or member name/ID), and an `overwrites` object mapping discord.py permission names to `true` (allow), `false` (deny), or `null` (inherit); an empty object clears that target's overwrite. Example: `{"action":"roles","user":"Alice","add":["Moderators"]}` then `{"action":"permissions","channel":"staff","target":"Moderators","overwrites":{"view_channel":true,"send_messages":false}}`. Changes remain in effect for later steps and replays, and channel permissions follow Discord's @everyone → combined roles → member precedence. Assertions can check messages, content, embed fields/descriptions, components, member profiles, channels, and events (including an `actor`). Message assertions match a substring of the stored content; mentions are stored as `<@id>` and rendered with fixture names in the chat. Scenarios also run through hosted Python and Node bots: interactions expose assigned roles and effective user/app permissions, and Node channels implement `permissionsFor(member)` with permission overwrites.
+Supported actions include messages, component clicks, modal submissions, slash commands, profile changes, role changes, and channel permission changes. Assertions can inspect messages, embed content, components, profiles, channels, roles, and events.
 
-## The scripting contract
+Replay uses the current session's handlers and appends steps to the live timeline; it does not reset existing state.
 
-A playground script is an ordinary Python module. Define any of these
-top-level functions (all optional):
+## Script Library
 
-| Hook | When it fires |
+The editor library loads Python files from `scripts/`:
+
+| Script | Purpose |
 |---|---|
-| `async def main()` | Once per **Run** — may send messages, start `asyncio` tasks, loop forever |
-| `async def on_click(interaction, custom_id, values)` | A button/select in the chat was used (`values` only for selects) |
-| `async def on_submit(interaction, values, modal_id)` | A modal was submitted (`values`: `{custom_id: text}`) |
-| `async def on_message(message)` | You typed in the chat composer (try `!ping`) |
-| `@app_commands.command()` functions | Collected automatically: type `/` in the composer to invoke them with a real parameter form (choices, defaults, `discord.Member`/role coercion included) |
+| `demo` | Embeds, files, components, modals, slash commands, and handlers |
+| `poll_bot` | Interactive `/poll` command |
+| `ticket_panel` | Ticket channel buttons and lifecycle |
 
-Helpers injected into your namespace: `send(...)` (posts to #playground),
-`print(...)` (writes to the console pane), `client` (mock client with
-`.user`, `.guilds`, `.latency`), `discord` (the real module), and `Session`.
+The **Blocks** editor generates starter discord.py code for text, embeds, and a button. **Save** and **Load** manage local Python scripts, designs, and scenarios through the server.
 
-Everything else is *real discord.py*: build `discord.Embed`s, `discord.ui.View`s,
-`discord.ui.Modal`s with the same code you would write for a shipped bot. The
-playground mocks the transport — `interaction.response.send_message(...)`,
-`channel.send(...)`, `message.edit(...)` — and renders what you gave it. The
-objects are real; the *world behind them* is a simulator, so only the API surface
-listed in `docs/COMPATIBILITY.md` behaves the way the real service does.
+## Optional Discord Sign-In
 
-> **ScriptPlayground runs ordinary `discord.py` bots against an isolated,
-> offline simulated Discord environment.** It is not a Discord emulator and it
-> never connects to Discord. See `docs/COMPATIBILITY.md` for the honest support
-> matrix (including what is only partially simulated).
+Offline simulation does not require Discord credentials. Optional OAuth can populate an identity display only:
 
-## Two run modes
+```powershell
+$env:DISCORD_CLIENT_ID="your-client-id"
+$env:DISCORD_CLIENT_SECRET="your-client-secret"
+$env:DISCORD_REDIRECT_URI="http://127.0.0.1:8741/auth/discord/callback"
+python main.py
+```
 
-**Discord Bot Mode** (default for real bots). Paste an ordinary `discord.py`
-bot into the editor — `commands.Bot`, `bot.run("fake-token")`, cogs, Views,
-Modals — and press **Run**. Simulated user actions (reactions, member joins
-and edits, voice, channel and role changes) reach the bot as real gateway
-events, so `on_raw_reaction_add`, `on_member_join`, `on_voice_state_update` and
-`on_thread_create` and friends fire through discord.py's own dispatch. The module
-is imported inside an isolated **worker process** (private sandbox cwd, private
-`sys.path`, private event loop); all
-Discord networking is intercepted, so `bot.run()` never contacts discord.com
-and the token is a placeholder. Simulated messages, slash commands, component
-clicks and gateway events are dispatched through the *real* discord.py
-machinery (`bot.process_commands`, `Interaction`, `Command`), and everything
-the bot sends is recorded in the simulated world.
+The `identify` flow is server-side, state is short-lived and single-use, and identity sessions are held only in server memory. OAuth configuration does not connect the simulator to Discord, request guilds, or send REST operations.
 
-**Script Mode** (legacy). The module-with-hooks style above: `async def main()`,
-`send(...)`, `on_click`, `app_commands` functions. Use it for UI prototyping of
-interactions without writing a full bot.
+## Testing
 
-The mode is detected from the source: code that constructs `commands.Bot` /
-`discord.Client` or calls `bot.run(...)` runs as a bot (including inside a
-`bot.py` workspace); everything else stays on the mock script runtime.
+Install development tools:
 
-## What's mocked
+```powershell
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
+npm install
+npx playwright install chromium
+```
 
-| Real Discord | Playground stand-in |
-|---|---|
-| Gateway / REST | In-process capture; nothing leaves your machine. Payload limits are enforced like the real API — oversized content (2000), embeds (256/4096/2048/256-char fields, 25 fields, 6000-char total), button labels (80), select options (25), placeholder (150), and 40-node Components-V2 trees raise a real `discord.HTTPException`: 400 Invalid Form Body, code 50035 |
-| `discord.Interaction` | `MockInteraction` (response / followup / edit_original_response; command callbacks get `interaction.command` set) |
-| `discord.Message` | `MockMessage` (edit / delete / reply / react / pin) |
-| Guild, members, roles | Fixed fixtures: **You**, Alice, Bob, Carol, 3 roles |
-| Channels | Scripts call `await guild.create_text_channel("name")` (name normalized, dupes get `-2`), `channel.send(...)`, `channel.delete()`; the sidebar lists channels with unread badges and switches timelines |
-| Threads | Bots call `await channel.create_thread(...)`, `thread.send(...)`, `thread.edit(archived=...)`, `thread.delete()`; user-opened threads arrive as THREAD_CREATE. The sidebar nests them under the parent channel with archive / reopen / delete, and `THREAD_UPDATE` / `THREAD_DELETE` / `THREAD_MEMBERS_UPDATE` reach cog listeners |
-| Files / attachments | Real inline thumbnails for small images (data URIs); other files as name chips |
-| Embed media | `set_image` / `set_thumbnail` render; `attachment://` URLs resolve against the message's files |
-| Select menus | String multi-selects plus `UserSelect` / `RoleSelect` / `ChannelSelect` / `MentionableSelect`, all clickable |
-| Reactions | Hover a message → **＋** → emoji picker; pills show counts, who-reacted tooltips, and your-reaction highlight. Script bots: `await message.add_reaction(...)` / `remove_reaction` / `clear_reactions`; hosted bots react through the mocked REST route. Requires the actor's `add_reactions` permission |
-| Voice channels | Fully simulated: join/leave from the sidebar VOICE panel, mute/deafen toggles, speaking rings — pure UI state, no audio is captured or sent |
-| Uploads | Paperclip/drag-drop up to 5 files (256 KB inline limit, images shown as real thumbnails); they arrive in `on_message` as `message.attachments` |
-| Quick switcher | `Ctrl+K` jumps between channels (`#name`) and simulated users (`@name`) |
-| Channel management | ＋ next to the category header creates channels (same normalization as bots); right-click a member for kick/ban/timeout — all enforced through the mock permission system |
-| User settings | Profile card, switch simulated user, edit profile; **Appearance** (message display, density — kept in sync with the editor's View selects); **Voice & Sound** (sound toggle + output volume, persisted per browser) |
+Run the focused suites:
 
-Members' IDs and names are listed in `playground.py` (`USER_ID`, `MEMBER_IDS`,
-`ROLE_NAMES`) if you want to reference them from your scripts.
+```powershell
+python -X utf8 -m tests.test_smoke
+python -X utf8 -m tests.test_scenarios
+python -X utf8 -m pytest tests/test_project_runtime.py -q
+python -X utf8 -m pytest tests/test_acceptance.py -q
+ruff check .
+npm run test:browser
+```
 
-## Good to know
+Walk the Electron desktop shell:
 
-- **Security — the server runs arbitrary Python.** The HTTP server refuses any non-loopback `--host` (it has no remote authentication), and a request guard rejects non-loopback `Host` headers (DNS rebinding) and cross-origin state-changing requests / WebSocket upgrades (drive-by POSTs from web pages). Local tools that send no `Origin` header are unaffected.
+```powershell
+npm run walk
+```
 
-  The simulator's Python scripts themselves run with your account's permissions and can access local files, the network, and available credentials — scripts are **not sandboxed**. Run only code you trust.
-
-- **Script Mode handlers run on a dedicated event-loop thread per session.**
-  CPU-bound startup code is interrupted by a deadline, while a wedged async
-  script is cancelled on timeout; **↻ Restart** also cancels the old runtime
-  before creating a new one.
-- **Discord Bot Mode runs each bot in its own OS process** (see above). A wedged
-  or CPU-spinning bot is *killed* (not merely cancelled): the server enforces a
-  boot deadline and a per-operation deadline, then terminates — and kills — the
-  worker, so the server itself always stays responsive. **↻ Restart** or a new
-  **Run** launches a clean worker.
-- **Runtime state is bounded:** scripts are capped at 1 MB, the timeline retains
-  2,000 messages, and the console retains 1,000 events. The browser uses the
-  websocket for instant updates and falls back to polling only when it disconnects.
-- The editor autosaves to `localStorage`; **Ctrl+Enter** runs. Cozy message display groups nearby messages from the same author; Compact keeps each message header visible.
-- The chat timeline updates existing message rows by message ID instead of rebuilding the whole list; genuinely new messages use short motion only, and `prefers-reduced-motion` disables entrance/interaction animation.
-- Library **Save** writes to `scripts/<name>.py` (saves use a temporary file, flush its contents to disk with `fsync()` and replace the destination atomically; this prevents partially written files from being exposed and improves save durability — complete power-loss durability of the filesystem rename is not guaranteed); `demo.py` is the fresh-page default.
-- Ephemeral messages render in the timeline with an "only visible to you" note.
-- Message **edits** are tracked (`(edited ×n)`); deleted messages vanish.
-- Mentions (`<@id>`, `<@&id>`, `<#id>`) resolve against the fixture members, roles, and live channels.
-- The old bot features (credits economy, script library/showcase, `/plot`,
-  SQLite storage) were removed in the pivot — this is now a *UI prototyping
-  tool*, not a deployment target. The git history still has them.
-- **What this is (and is not):** it runs ordinary `discord.py` bots against an
-  *offline simulated Discord world* — real `discord.py` objects, fake network.
-  It never connects to real Discord and is not meant to be deployed. Voice is
-  event-only: `on_voice_state_update` fires, but no audio is transported. See
-  `docs/COMPATIBILITY.md` for the supported API surface and known limits.
-- **Some events need the intents the real library needs.** Reactions that
-  resolve the cached message (`on_reaction_add`, `on_message_delete`) need
-  `message_content`; member and voice events need the privileged `members`
-  intent. Without them discord.py drops the payload, exactly as it does live.
+CI runs Python suites on 3.11 and 3.12, Chromium browser tests, a Windows desktop walk, and a packaged Electron/PyInstaller release check.
 
 ## Architecture
 
-```
-main.py           aiohttp server: sessions API + static UI + embeder + bridge
-playground.py     the mock layer: fixtures, MockInteraction/Message/Channel,
-                  serializer (discord.py objects -> UI JSON), script runner
-bridge.py         design payload -> runnable discord.py (port of the builder's exporter)
-static/index.html single-file frontend (no build step, no CDN)
-embeder/          vendored DiscordEmbeder build + bridge fragment + README
-scripts/          the library: demo (default) + poll_bot + ticket_panel
-scripts/designs/  saved builder projects (.discordv2proj.json)
-tests/            offline smoke tests for the mock layer + bridge + server
+```text
+main.py
+  aiohttp HTTP, sessions, OAuth, static files, workspaces, and APIs
+
+playground.py
+  mock Discord objects, permissions, script runtime, dispatch, and state
+
+bot_worker.py / bot_runtime.py
+  isolated real-discord.py bot workers and intercepted transport
+
+bridge.py / project_state.py
+  Components V2 design validation and discord.py source generation
+
+static/index.html
+  single-file browser interface
+
+desktop/
+  Electron shell
+
+tests/
+  runtime, acceptance, packaging, sandbox, scenario, and browser suites
 ```
 
-Data flow: editor → `POST /run` → `playground.run_script()` execs the module
-on the session's loop thread → sends/clicks/modals captured as plain dicts →
-UI renders the state JSON. Component clicks and modal submits round-trip
-through `/click` and `/submit` into your `on_click` / `on_submit`.
+Browser actions travel from the UI through the server, into the appropriate script or bot runtime, and back as serialized session state. Session state is stored in memory. Saved scripts, scenarios, designs, and workspaces are files.
+
+Read [Architecture](docs/ARCHITECTURE.md) for runtime ownership and [Compatibility](docs/COMPATIBILITY.md) for the simulated API surface.
+
+## Data and Persistence
+
+In source mode, data is stored beside the checkout:
+
+```text
+scripts/       saved Python scripts
+scripts/scenarios/  saved scenarios
+scripts/designs/    saved Components V2 designs
+bots/          connected bot workspaces
+```
+
+Packaged builds keep user data in:
+
+```text
+%LOCALAPPDATA%\ScriptPlayground\
+```
+
+Override the location with `--data-dir PATH` or `SCRIPTPLAYGROUND_DATA_DIR`.
+
+Runtime session state and OAuth identity state are in memory and are cleared when the server restarts.
+
+## Known Limitations
+
+- This is a simulator, not a Discord emulator
+- No live gateway or REST transport
+- No real voice audio or UDP voice protocol
+- One fixture guild and a deliberately limited channel/member/role world
+- Presence and several bulk Discord events are not implemented
+- Session state is not persisted across server restarts
+- macOS desktop packaging is not covered by the Windows-focused CI release job
+
+The authoritative support matrix and known behavioral differences are maintained in [Discord compatibility](docs/COMPATIBILITY.md).
+
+## Additional Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Desktop packaging](docs/DESKTOP_BUILD.md)
+- [Discord compatibility](docs/COMPATIBILITY.md)
+- [Release checklist](docs/RELEASE.md)
+- [Project roadmap](docs/ROADMAP.md)
