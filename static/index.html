@@ -1249,7 +1249,7 @@ async function boot() {
 }
 function flushLocalState() {
   if (legacyDraftPending || (workspaceRestorePending && !workspaceBootReady)) {
-    if (savedCode !== null) localStorage.setItem("pg-code", savedCode);
+    if (legacyDraftCode !== null) localStorage.setItem("pg-code", legacyDraftCode);
   } else {
     localStorage.setItem("pg-code", $("#code").value);
     localStorage.setItem(PG_CODE_CONTEXT_KEY,
@@ -2893,7 +2893,7 @@ $("#flow-select").onchange = async () => { const name = $("#flow-select").value;
 $("#flow-new").onclick = resetFlow;
 $("#flow-save").onclick = async () => { const name = $("#flow-name").value.trim() || "ticket-flow"; flowState.name = name; const response = await fetch("/api/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, flow: flowState }) }); const data = await response.json(); if (!response.ok || !data.ok) return pgAlert(data.error || "Flow save failed."); await loadFlows(name); $("#flow-status").textContent = `saved ${name}`; };
 $("#flow-generate").onclick = async () => { const response = await fetch("/api/flows/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ flow: flowState }) }); const data = await response.json(); if (!response.ok || !data.ok) return pgAlert(data.error || "Flow generation failed."); pendingGeneratedCode = data.code; $("#flow-code").value = data.code; $("#flow-insert").disabled = false; $("#flow-status").textContent = "Python generated"; };
-$("#flow-insert").onclick = () => { if (!pendingGeneratedCode || !confirmWorkspaceReplacement("inserting generated flow code")) return; clearWorkspacePersistence(); activeWorkspace = null; activeEntry = "bot.py"; workspaceBaseline = null; $("#workspace-select").value = ""; updateWorkspaceFiles([]); loadedScript = null; $("#code").value = pendingGeneratedCode; persistEditorCode(); syncWorkspaceUI(); setStudioView("code"); $("#run-stats").textContent = "— generated flow inserted into standalone editor"; };
+$("#flow-insert").onclick = () => { if (!pendingGeneratedCode || !confirmWorkspaceReplacement("inserting generated flow code")) return; clearWorkspacePersistence(); activeWorkspace = null; activeEntry = "bot.py"; workspaceBaseline = null; $("#workspace-select").value = ""; updateWorkspaceFiles([]); loadedScript = null; localStorage.removeItem(PG_SCRIPT_KEY); $("#code").value = pendingGeneratedCode; persistEditorCode(); syncWorkspaceUI(); setStudioView("code"); $("#run-stats").textContent = "— generated flow inserted into standalone editor"; };
 async function loadDesignOptions() { const response = await fetch("/api/designs"); if (!response.ok) return; const data = await response.json(); const select = $("#flow-prop-design"); const current = select.value; select.replaceChildren(new Option("Choose a saved design", ""), ...data.designs.map((design) => new Option(design.project, design.name))); select.value = current; }
 async function loadDesigns(selected = "") { const response = await fetch("/api/designs"); if (!response.ok) return; const data = await response.json(); const select = $("#design-select"); select.replaceChildren(new Option("Choose a design", ""), ...data.designs.map((design) => new Option(design.project, design.name))); if (selected) select.value = selected; if (select.value) selectDesign(select.value); }
 let designFrameReady = false, designFramePending = null;
@@ -2905,7 +2905,7 @@ $("#design-new").onclick = () => { const name = prompt("Design name", "ticket-pa
 $("#design-duplicate").onclick = async () => { if (!window.currentDesign) return pgAlert("Choose a design first."); const name = prompt("Copy name", `${window.currentDesign.metadata?.name || "design"}-copy`); if (!name) return; const response = await fetch("/api/designs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, design: window.currentDesign }) }); const data = await response.json(); if (!response.ok || !data.ok) return pgAlert(data.error || "Design save failed."); await loadDesigns(name); };
 $("#design-export").onclick = () => { if (!window.currentDesign) return pgAlert("Choose a design first."); const blob = new Blob([JSON.stringify(window.currentDesign, null, 2)], { type: "application/json" }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `${window.currentDesign.metadata?.name || "design"}.discordv2proj.json`; link.click(); URL.revokeObjectURL(link.href); };
 window.addEventListener("message", (event) => { if (event.origin !== location.origin || event.data?.type !== "scriptplayground:design-generated") return; window.currentDesign = event.data.design; pendingGeneratedCode = event.data.code || ""; $("#design-code").value = pendingGeneratedCode; $("#design-output").classList.add("open"); $("#design-status").textContent = `generated ${event.data.name || "design"} — review before inserting`; loadDesigns(event.data.name || ""); });
-$("#design-insert").onclick = () => { if (!pendingGeneratedCode || !confirmWorkspaceReplacement("inserting generated design code")) return; clearWorkspacePersistence(); activeWorkspace = null; activeEntry = "bot.py"; workspaceBaseline = null; $("#workspace-select").value = ""; updateWorkspaceFiles([]); loadedScript = null; $("#code").value = pendingGeneratedCode; persistEditorCode(); syncWorkspaceUI(); setStudioView("code"); $("#run-stats").textContent = "— generated design inserted into standalone editor"; };
+$("#design-insert").onclick = () => { if (!pendingGeneratedCode || !confirmWorkspaceReplacement("inserting generated design code")) return; clearWorkspacePersistence(); activeWorkspace = null; activeEntry = "bot.py"; workspaceBaseline = null; $("#workspace-select").value = ""; updateWorkspaceFiles([]); loadedScript = null; localStorage.removeItem(PG_SCRIPT_KEY); $("#code").value = pendingGeneratedCode; persistEditorCode(); syncWorkspaceUI(); setStudioView("code"); $("#run-stats").textContent = "— generated design inserted into standalone editor"; };
 $("#design-copy").onclick = () => navigator.clipboard?.writeText(pendingGeneratedCode);
 $("#design-preview").onclick = () => { if (!pendingGeneratedCode) return pgAlert("Generate a design from Embeder first."); setStudioView("simulator"); runRequest(`/api/session/${SID}/run`, { code: pendingGeneratedCode, name: "design-preview" }, "design preview"); };
 $("#design-frame").addEventListener("load", () => { designFrameReady = true; if (designFramePending) { const message = designFramePending; designFramePending = null; $("#design-frame").contentWindow?.postMessage(message, location.origin); } });
@@ -2913,6 +2913,7 @@ $("#design-frame").addEventListener("load", () => { designFrameReady = true; if 
 /* editor */
 const WORKSPACE_STATE_KEY = "pg-workspace-state";
 const PG_CODE_CONTEXT_KEY = "pg-code-context";
+const PG_SCRIPT_KEY = "pg-loaded-script";
 let activeWorkspace = null;
 let activeEntry = "bot.py";
 let workspaceBaseline = null;
@@ -3046,6 +3047,8 @@ function syncWorkspaceUI() {
   $("#btn-run-file").title = dirty
     ? "Run the unsaved editor buffer; it will not be written to disk"
     : "Run the active editor buffer without saving";
+  if (connected || legacyDraftPending) localStorage.removeItem(PG_SCRIPT_KEY);
+  else if (loadedScript) localStorage.setItem(PG_SCRIPT_KEY, loadedScript);
 }
 
 function resolveLegacyDraft(choice) {
@@ -3340,7 +3343,9 @@ async function runRequest(url, payload, source) {
       statusText = `— ${failureLabel} · ${failedRun.exception.type || "error"} · ${failedRun.exception.workspace || activeWorkspace}`;
     } else if (!res.ok || !data.ok) {
       showProblems = typeof data.ms === "number";
-      statusText = `— ${data.error || "Run failed."}`;
+      // Script failures arrive as {ok: false, ms} with no error text; render()
+      // fills the status from the refreshed last_run, so do not overwrite it.
+      statusText = data.error ? `— ${data.error}` : "";
       if (!showProblems) pgAlert(data.error || "Run failed.");
     } else if (data.mode === "project") {
       const status = data.status || {};
@@ -3441,6 +3446,10 @@ async function loadLibrary() {
     sel.appendChild(opt);
   }
   const valid = (n) => n && libScripts.some((s) => s.name === n);
+  // Restore the library script the buffer belongs to, so Save/Delete after a
+  // reload target that script instead of falling back to demo.
+  const stored = localStorage.getItem(PG_SCRIPT_KEY);
+  if (!valid(loadedScript) && localStorage.getItem(WORKSPACE_STATE_KEY) === null && valid(stored)) loadedScript = stored;
   if (!valid(loadedScript)) loadedScript = (libScripts.find((s) => s.main) || libScripts[0] || {}).name || null;
   sel.value = loadedScript || "";
 }
@@ -3632,6 +3641,7 @@ $("#btn-design").onclick = async () => {
   $("#workspace-select").value = "";
   updateWorkspaceFiles([]);
   loadedScript = null;
+  localStorage.removeItem(PG_SCRIPT_KEY);
   persistEditorCode(data.code);
   syncWorkspaceUI();
   $("#run-stats").textContent = "— design imported: " + pick;
@@ -3655,6 +3665,7 @@ window.addEventListener("storage", (e) => {
   $("#workspace-select").value = "";
   updateWorkspaceFiles([]);
   loadedScript = null;
+  localStorage.removeItem(PG_SCRIPT_KEY);
   persistEditorCode(e.newValue);
   syncWorkspaceUI();
   $("#run-stats").textContent = "— design pushed from Embeder";
