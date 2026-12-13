@@ -1250,6 +1250,16 @@ async def _run_code(session: Session, body: dict) -> web.Response:
                 "ok": False, "error": summary, "last_run": last_run or None,
             }, status=500)
     _disarm_workspace_watch(session)  # editor-driven Run owns the runtime again
+    # A standalone Run replaces whatever this session hosted: stop the bot and
+    # drop its cached snapshot, or state() keeps serving the old bot's world.
+    if session.sid in RUNTIMES or getattr(session, "_project_state", None) is not None:
+        was_hosted = session.sid in RUNTIMES
+        try:
+            await _shutdown_runtime(session)
+        except _ProjectShutdownPending as error:
+            return web.json_response({"ok": False, "error": str(error)}, status=503)
+        if was_hosted:
+            session.log("🛑", "stopped the hosted bot — this Run uses the editor buffer instead")
     name = (body.get("name") or "").strip()
     script_file = _script_path(name) if name and _script_path(name).is_file() else None
     result = await run_script(session, code, script_file=script_file)

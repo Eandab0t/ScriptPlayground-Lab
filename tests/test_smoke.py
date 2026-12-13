@@ -3566,5 +3566,42 @@ async def test_typing_state_expires_on_its_own() -> None:
     assert s.typing_users == {}
 
 
+async def test_standalone_run_replaces_a_hosted_bot() -> None:
+    """A Run on the editor buffer stops the hosted bot and drops its cached world."""
+    import main as server
+
+    class FakeRuntime:
+        def __init__(self) -> None:
+            self.stopped = False
+
+        async def shutdown(self) -> None:
+            self.stopped = True
+
+    sid = "standalone-after-bot"
+    session = Session(sid)
+    runtime = FakeRuntime()
+    server.SESSIONS[sid] = session
+    server.RUNTIMES[sid] = runtime
+    session._project_state = {"ok": True, "messages": [{"id": "m-bot", "content": "bot message"}]}
+    original_run_script = server.run_script
+
+    async def fake_run_script(_session, code, **_kwargs):
+        return {"ok": True, "ms": 1.0}
+
+    server.run_script = fake_run_script
+    try:
+        response = await server.run_code(_FakeReq(match={"sid": sid}, body={"code": "x = 1\n"}))
+        assert response.status == 200
+        assert runtime.stopped, "the hosted runtime was not shut down"
+        assert session._project_state is None
+        assert all(msg.get("content") != "bot message" for msg in server.state(session)["messages"])
+        assert any("stopped the hosted bot" in event["text"] for event in session.events)
+    finally:
+        server.run_script = original_run_script
+        server.RUNTIMES.pop(sid, None)
+        server.SESSIONS.pop(sid, None)
+        session.close()
+
+
 if __name__ == "__main__":
     asyncio.run(main())
