@@ -1485,9 +1485,10 @@ function render(st) {
   }
   consoleBody.scrollTop = consoleBody.scrollHeight;
   if (st.last_run && (!activeWorkspace || !st.last_run.ok)) {
+    const failedSource = lastRunSource || (activeWorkspace ? `${activeWorkspace} (saved project)` : "editor");
     $("#run-stats").textContent = st.last_run.ok
       ? `— ${st.last_run.ms.toFixed(0)} ms`
-      : `— hosted bot error · ${st.last_run.exception?.type || "error"} · ${activeWorkspace || "editor"}`;
+      : `— error in ${failedSource} · ${st.last_run.exception?.type || "error"}`;
   }
 }
 
@@ -3339,8 +3340,7 @@ async function runRequest(url, payload, source) {
     const failedRun = data.last_run?.exception && !data.last_run.ok ? data.last_run : null;
     if (failedRun) {
       showProblems = true;
-      const failureLabel = res.ok && data.ok ? "hosted bot error" : "hosted bot startup failed";
-      statusText = `— ${failureLabel} · ${failedRun.exception.type || "error"} · ${failedRun.exception.workspace || activeWorkspace}`;
+      statusText = `— error in ${failedRun.exception.workspace || source} · ${failedRun.exception.type || "error"}`;
     } else if (!res.ok || !data.ok) {
       showProblems = typeof data.ms === "number";
       // Script failures arrive as {ok: false, ms} with no error text; render()
@@ -3421,7 +3421,7 @@ $("#btn-restart").onclick = async () => {
 
 /* ---------------- script library ---------------- */
 let loadedScript = null; // which library script is in the editor, if any
-let lastRunSource = "editor";
+let lastRunSource = "";  // where the last Run came from, for failure labels
 
 function pgAlert(message) {
   $("#run-stats").textContent = "— " + message;
