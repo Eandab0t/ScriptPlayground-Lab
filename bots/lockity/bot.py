@@ -3,8 +3,9 @@
 ScriptPlayground Script Mode bot. Run it from the editor or connect bots/lockity.
 
 Commands:
-    !upload <password>       with one uploaded file attached (composer upload)
+    /upload <file>            opens a password modal, then replies ephemerally
     /download <id> <password> ephemeral reply with the file attached when it matches
+    !upload <password>       Script Mode fallback with one composer upload attached
 
 Files are deleted 600 seconds after upload (override with LOCKITY_TTL_SECONDS).
 Nothing here logs or repeats the password.
@@ -29,6 +30,7 @@ import discord
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
 DEFAULT_TTL_SECONDS = 600
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # Discord's normal attachment limit
 ID_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O/1/I/L lookalikes
 ID_LENGTH = 6
 SCRYPT_N = 2**14
@@ -38,6 +40,10 @@ HASH_BYTES = 32
 
 REFUSAL = "Refused. That lock id and password do not open a file."
 UPLOAD_USAGE = "Usage: `!upload <password>` with one uploaded file attached."
+EMPTY_UPLOAD_REFUSAL = "Refused. The file is empty. Nothing was stored."
+OVERSIZE_UPLOAD_REFUSAL = (
+    f"Refused. The file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB. Nothing was stored."
+)
 
 
 def ttl_from_env(environ=None) -> float:
@@ -119,6 +125,68 @@ def attachment_bytes(attachment) -> bytes | None:
 
 def format_expiry(expires_at: float) -> str:
     return datetime.fromtimestamp(expires_at, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def upload_refusal(size: int) -> str | None:
+    """Return a clear refusal for empty or oversized content, else None."""
+    if size <= 0:
+        return EMPTY_UPLOAD_REFUSAL
+    if size > MAX_UPLOAD_BYTES:
+        return OVERSIZE_UPLOAD_REFUSAL
+    return None
+
+
+def upload_receipt(record: dict, ttl: float) -> str:
+    minutes = max(1, math.ceil(ttl / 60))
+    return (
+        f"Lock `{record['id']}` created for `{record['filename']}`.\n"
+        f"Expires at {format_expiry(record['expires_at'])} "
+        f"(in {minutes} minute{'s' if minutes != 1 else ''})."
+    )
+
+
+async def load_upload(file) -> tuple[str, bytes | None, str | None]:
+    """Return (filename, bytes, refusal) for a real attachment or a Script Mode filename."""
+    if isinstance(file, discord.Attachment):
+        name = sanitize_filename(getattr(file, "filename", "file"))
+        size = getattr(file, "size", None)
+        if isinstance(size, int):
+            refusal = upload_refusal(size)
+            if refusal:
+                return name, None, refusal
+        try:
+            data = await file.read()
+        except Exception:  # noqa: BLE001 - attachment download failure becomes a refusal
+            return name, None, "Refused. The file could not be read. Nothing was stored."
+        refusal = upload_refusal(len(data))
+        if refusal:
+            return name, None, refusal
+        return name, data, None
+    if isinstance(file, str):
+        # Script Mode passes an attachment option as its raw filename string.
+        # Resolve it against the playground's staged uploads so the slash command
+        # and modal can be walked in the UI; real Discord never enters this branch.
+        session = globals().get("Session")
+        uploads = getattr(session, "uploads", None) or []
+        entry = next((item for item in uploads if item.get("name") == file), None)
+        name = sanitize_filename(file)
+        if entry is None:
+            return name, None, f"Refused. `{name}` is not a staged playground upload. Nothing was stored."
+        size = entry.get("size")
+        if isinstance(size, int):
+            refusal = upload_refusal(size)
+            if refusal:
+                return name, None, refusal
+        data = attachment_bytes(entry)
+        if data is None:
+            return name, None, (
+                f"Refused. `{name}` has no inline bytes in this playground. Nothing was stored."
+            )
+        refusal = upload_refusal(len(data))
+        if refusal:
+            return name, None, refusal
+        return name, data, None
+    return "file", None, "Refused. No file was attached. Nothing was stored."
 
 
 class LockStore:
@@ -261,11 +329,13 @@ async def on_message(message):
         return
     attachment = attachments[0]
     data = attachment_bytes(attachment)
-    if data is None:
+    refusal = upload_refusal(len(data)) if data is not None else None
+    if data is None or refusal is not None:
         name = sanitize_filename(attachment.get("name") if isinstance(attachment, dict) else "file")
         await _reply_private(
             message,
-            f"Refused. `{name}` arrived without file bytes. This playground only sends real "
+            refusal
+            or f"Refused. `{name}` arrived without file bytes. This playground only sends real "
             "bytes for image files up to 256 KB. Nothing was stored.",
         )
         return
@@ -275,13 +345,62 @@ async def on_message(message):
         print(f"Lockity upload failed: {type(error).__name__}")
         await _reply_private(message, "Refused. The file could not be stored.")
         return
-    minutes = max(1, math.ceil(store.ttl / 60))
-    await _reply_private(
-        message,
-        f"Lock `{record['id']}` created for `{record['filename']}`.\n"
-        f"Expires at {format_expiry(record['expires_at'])} "
-        f"(in {minutes} minute{'s' if minutes != 1 else ''}).",
-    )
+    await _reply_private(message, upload_receipt(record, store.ttl))
+
+
+class PasswordModal(discord.ui.Modal, title="Lock password"):
+    password = discord.ui.TextInput(label="Password", required=True)
+
+    def __init__(self, filename: str, data: bytes):
+        super().__init__()
+        self._filename = filename
+        self._data: bytes | None = data
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if self._data is None:
+            await interaction.response.send_message(
+                "Refused. This upload was already handled. Nothing was stored.", ephemeral=True
+            )
+            return
+        refusal = upload_refusal(len(self._data))
+        if refusal:
+            self._data = None
+            await interaction.response.send_message(refusal, ephemeral=True)
+            return
+        password = str(self.password.value or "")
+        if not password:
+            await interaction.response.send_message(
+                "Refused. A password is required. Nothing was stored.", ephemeral=True
+            )
+            return
+        try:
+            record = store.create(self._filename, self._data, password)
+        except OSError as error:
+            print(f"Lockity upload failed: {type(error).__name__}")
+            await interaction.response.send_message(
+                "Refused. The file could not be stored.", ephemeral=True
+            )
+            return
+        self._data = None
+        await interaction.response.send_message(upload_receipt(record, store.ttl), ephemeral=True)
+
+
+# Real-Discord check later: /upload with a real discord.Attachment, the modal
+# opening from the slash command, and the ephemeral receipt after modal submit.
+# Script Mode cannot produce a real discord.Attachment; it passes a staged
+# filename, which load_upload resolves from the playground upload list.
+@discord.app_commands.command(
+    name="upload", description="Upload a file for a temporary password-protected lock"
+)
+@discord.app_commands.describe(file="The file to drop (empty or larger than 25 MB is refused)")
+async def upload(interaction: discord.Interaction, file: discord.Attachment):
+    filename, data, refusal = await load_upload(file)
+    if refusal is not None or data is None:
+        await interaction.response.send_message(
+            refusal or "Refused. Nothing was stored.", ephemeral=True
+        )
+        return
+    await interaction.response.send_modal(PasswordModal(filename, data))
 
 
 @discord.app_commands.command(

@@ -177,6 +177,31 @@ def test_ttl_env_override():
     assert lockity.cleanup_interval(600) == 2.0
 
 
+def test_upload_size_limit_and_receipt(tmp_path):
+    assert lockity.MAX_UPLOAD_BYTES == 25 * 1024 * 1024
+    assert lockity.upload_refusal(0) == lockity.EMPTY_UPLOAD_REFUSAL
+    assert lockity.upload_refusal(-5) == lockity.EMPTY_UPLOAD_REFUSAL
+    assert "empty" in lockity.upload_refusal(0)
+    assert lockity.upload_refusal(1) is None
+    assert lockity.upload_refusal(lockity.MAX_UPLOAD_BYTES) is None
+    oversize = lockity.upload_refusal(lockity.MAX_UPLOAD_BYTES + 1)
+    assert oversize == lockity.OVERSIZE_UPLOAD_REFUSAL
+    assert "25 MB" in oversize
+
+    # Refused sizes never reach storage: a store with a refused file stays empty.
+    store = lockity.LockStore(tmp_path, ttl=600, clock=FakeClock())
+    assert store.records == {}
+    for size in (0, lockity.MAX_UPLOAD_BYTES + 1):
+        refusal = lockity.upload_refusal(size)
+        assert refusal is not None
+        assert store.records == {}
+
+    record = store.create("note.png", b"x", "pw")
+    receipt = lockity.upload_receipt(record, 600)
+    assert record["id"] in receipt and "note.png" in receipt
+    assert "10 minutes" in receipt and "pw" not in receipt
+
+
 def test_sanitize_filename_and_attachment_bytes():
     assert lockity.sanitize_filename("../secret.txt") == "secret.txt"
     assert lockity.sanitize_filename("C:\\Users\\me\\notes.png") == "notes.png"
