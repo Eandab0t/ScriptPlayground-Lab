@@ -21,6 +21,8 @@ scripts/designs/*.json.tmp
 bots/*
 !bots/demo_bot/
 !bots/showcase_bot/
+!bots/lockity/
+bots/lockity/data/
 browser-profile/
 node_modules/
 playwright-report/
