@@ -1317,8 +1317,10 @@ function connectWS() {
   startPolling();
 }
 async function refresh() {
-  const res = await fetch(`/api/session/${SID}/state`);
-  if (res.ok) render(await res.json());
+  try {
+    const res = await fetch(`/api/session/${SID}/state`);
+    if (res.ok) render(await res.json());
+  } catch (_) { /* server restarting or gone: keep the last state and poll again */ }
 }
 
 /* ---------------- rendering ---------------- */
