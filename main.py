@@ -898,12 +898,22 @@ def _validate_flow(flow: object) -> dict:
         if not isinstance(node.get("config", {}), dict):
             raise TypeError(f"{node['id']}.config must be an object")
         ids.add(node["id"])
-    if sum(node["type"] in _FLOW_TRIGGERS for node in nodes) != 1:
+    triggers = [node for node in nodes if node["type"] in _FLOW_TRIGGERS]
+    if len(triggers) != 1:
         raise ValueError("flow needs exactly one trigger node")
+    if triggers[0]["type"] != "button_interaction" and any(
+            node["type"] == "check_condition" for node in nodes):
+        raise ValueError("check_condition needs a button_interaction trigger")
+    for node in nodes:
+        if (node["type"] == "send_design"
+                and not str(node.get("config", {}).get("design") or "").strip()):
+            raise ValueError(f"{node['id']}: send_design needs a design")
     for edge in edges:
         if (not isinstance(edge, dict) or edge.get("source") not in ids
                 or edge.get("target") not in ids):
             raise ValueError("flow edge references an unknown node")
+        if edge.get("when") not in (None, "", "true", "false"):
+            raise ValueError("flow edge when must be true or false")
     if any(edge.get("source") == edge.get("target") for edge in edges):
         raise ValueError("flow cannot connect a node to itself")
     if len({(edge.get("source"), edge.get("target"), edge.get("when", "")) for edge in edges}) != len(edges):
@@ -918,29 +928,48 @@ def _flow_python(flow: dict) -> str:
     for edge in flow["edges"]:
         outgoing.setdefault(edge["source"], []).append(edge)
     node_by_id = {node["id"]: node for node in flow["nodes"]}
-    design_block = ""
-    design_names = {str(node["config"].get("design") or "").strip()
-                    for node in flow["nodes"] if node["type"] == "send_design"}
-    for design_name in sorted(name for name in design_names if name):
+    design_functions: dict[str, str] = {}
+    design_blocks: list[str] = []
+    for node in flow["nodes"]:
+        if node["type"] != "send_design":
+            continue
+        design_name = str(node["config"].get("design") or "").strip()
+        if not design_name:
+            raise ValueError(f"{node['id']}: send_design needs a design")
+        if design_name in design_functions:
+            continue
         design_path = _design_path(design_name)
         if not design_path.is_file():
             raise ValueError(f"missing design reference: {design_name}")
         design = validate_project(json.loads(design_path.read_text(encoding="utf-8")))
         design_source = bridge.design_to_code(design)
-        design_block = design_source[design_source.index("def build_view()"):design_source.index("\n\nasync def main():")]
-        break
+        block = design_source[design_source.index("def build_view()"):design_source.index("\n\nasync def main():")]
+        func_name = "build_view" if not design_blocks else f"build_view_{len(design_blocks) + 1}"
+        if func_name != "build_view":
+            block = block.replace("def build_view(", f"def {func_name}(", 1)
+        design_functions[design_name] = func_name
+        design_blocks.append(block)
     lines = ["import discord", "from discord import app_commands"]
-    if design_block:
+    if design_blocks:
         lines.append("from discord import ui")
     else:
         lines.append("from discord.ext import commands")
     lines.extend(["", ""])
-    if design_block:
-        lines.extend([design_block, ""])
+    for block in design_blocks:
+        lines.extend([block, ""])
+
+    def emit_message(indent: str, args: str) -> None:
+        # One initial response per interaction; later actions use followups.
+        lines.append(f"{indent}if not responded:")
+        lines.append(f"{indent}    await interaction.response.send_message({args})")
+        lines.append(f"{indent}    responded = True")
+        lines.append(f"{indent}else:")
+        lines.append(f"{indent}    await interaction.followup.send({args})")
 
     def emit_path(node_id: str, indent: str, visited: set[str]) -> None:
         if node_id in visited:
             lines.append(f"{indent}# skipped repeated node: {node_id}")
+            lines.append(f"{indent}pass")
             return
         node = node_by_id[node_id]
         next_visited = visited | {node_id}
@@ -950,17 +979,20 @@ def _flow_python(flow: dict) -> str:
                 emit_path(edge["target"], indent, next_visited)
             return
         if node["type"] in {"send_message", "reply"}:
-            lines.append(f"{indent}await interaction.response.send_message({str(config.get('content') or 'Reply from flow')!r})")
+            emit_message(indent, repr(str(config.get("content") or "Reply from flow")))
         elif node["type"] == "send_design":
-            lines.append(f"{indent}# design: {config.get('design') or ''!s}")
-            lines.append(f"{indent}await interaction.response.send_message(view=build_view())")
+            design_name = str(config.get("design") or "").strip()
+            lines.append(f"{indent}# design: {design_name}")
+            emit_message(indent, f"view={design_functions[design_name]}()")
         elif node["type"] == "log":
             lines.append(f"{indent}print({str(config.get('message') or node_id)!r})")
         elif node["type"] == "check_condition":
-            condition = str(config.get("equals") or "").replace("\\", "\\\\").replace('"', '\\"')
-            lines.append(f'{indent}if custom_id == "{condition}":')
+            condition = json.dumps(str(config.get("equals") or ""))
+            lines.append(f"{indent}if custom_id == {condition}:")
             true_edges = [edge for edge in outgoing.get(node_id, []) if edge.get("when", "true") == "true"]
-            false_edges = [edge for edge in outgoing.get(node_id, []) if edge.get("when") == "false"]
+            false_edges = [edge for edge in outgoing.get(node_id, []) if edge.get("when", "false") == "false"]
+            if not true_edges:
+                lines.append(f"{indent}    pass")
             for edge in true_edges:
                 emit_path(edge["target"], indent + "    ", next_visited)
             if false_edges:
@@ -978,7 +1010,8 @@ def _flow_python(flow: dict) -> str:
                       "intents = discord.Intents.default()",
                       "bot = commands.Bot(command_prefix='!', intents=intents)",
                       f"@bot.tree.command(name={name!r}, description={description!r})",
-                      "async def flow_command(interaction: discord.Interaction):"])
+                      "async def flow_command(interaction: discord.Interaction):",
+                      "    responded = False"])
         emit_path(trigger["id"], "    ", set())
         if not any("await interaction" in line for line in lines):
             lines.append("    await interaction.response.send_message('Flow has no actions yet.')")
@@ -989,7 +1022,8 @@ def _flow_python(flow: dict) -> str:
         custom_id = str(trigger["config"].get("custom_id") or "ticket:create")
         lines.extend(["async def on_click(interaction, custom_id, values):",
                       f"    if custom_id != {custom_id!r}:",
-                      "        return"])
+                      "        return",
+                      "    responded = False"])
         emit_path(trigger["id"], "    ", set())
         if not any("await interaction" in line for line in lines):
             lines.append("    await interaction.response.send_message('Flow has no actions yet.')")

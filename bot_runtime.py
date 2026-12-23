@@ -462,6 +462,22 @@ def _revive_classic_view(components: list[dict] | None) -> discord.ui.View | Non
     return view if view.children else None
 
 
+_COMPONENTS_V2_FLAG = 1 << 15
+
+
+def _wire_view_kwargs(components, flags=0) -> dict:
+    """Pick the view shape for a REST payload: classic View or V2 wire tree."""
+    if not components:
+        return {"view": None}
+    try:
+        v2_flag = bool(int(flags or 0) & _COMPONENTS_V2_FLAG)
+    except (TypeError, ValueError):
+        v2_flag = False
+    if v2_flag or pg._is_v2_components(components):
+        return {"wire_components": components}
+    return {"view": _revive_classic_view(components)}
+
+
 def _embeds_from_payload(raw) -> list[discord.Embed] | None:
     """Wire embed dicts → discord.Embed objects the session serializer accepts."""
     if not raw:
@@ -808,22 +824,25 @@ class ProjectTransport:
 
     def _store(self, channel: pg.MockChannel, payload: dict, *, ephemeral: bool = False,
                ephemeral_user_id: int | None = None) -> dict:
-        """Store an outgoing REST message in the timeline; revive classic views for the UI."""
-        view = _revive_classic_view(payload.get("components"))
+        """Store an outgoing REST message in the timeline (classic or V2 views)."""
+        view_kwargs = _wire_view_kwargs(payload.get("components"), payload.get("flags") or 0)
         stored = self.session.add_message(
             channel_id=channel.id, content=payload.get("content"),
             embeds=_embeds_from_payload(payload.get("embeds")),
-            view=view, ephemeral=ephemeral, ephemeral_user_id=ephemeral_user_id,
+            **view_kwargs, ephemeral=ephemeral, ephemeral_user_id=ephemeral_user_id,
         )
         self.runtime._cache_bot_message(stored)
         return stored
 
     def _edit(self, message_id: str | None, payload: dict) -> dict:
-        view = payload.get("view") or _revive_classic_view(payload.get("components"))
+        if payload.get("view") is not None:
+            view_kwargs = {"view": payload.get("view")}
+        else:
+            view_kwargs = _wire_view_kwargs(payload.get("components"), payload.get("flags") or 0)
         before = dict(self.session.messages.get(message_id or "") or {})
         self.session.update_message(
             message_id, content=payload.get("content"),
-            embeds=_embeds_from_payload(payload.get("embeds")), view=view,
+            embeds=_embeds_from_payload(payload.get("embeds")), **view_kwargs,
         )
         stored = self.session.messages.get(message_id) or {}
         self.runtime._publish_message_update(before, stored)
@@ -2784,7 +2803,8 @@ class NodeProjectRuntime:
                 stored = self.session.messages.get(message_id) or {}
                 self.session.update_message(message_id, content=payload.get("content"),
                                             embeds=self._embeds(payload),
-                                            view=_revive_classic_view(payload.get("components")))
+                                            **_wire_view_kwargs(payload.get("components"),
+                                                                payload.get("flags") or 0))
                 if stored.get("ephemeral"):
                     stored["ephemeral_user_id"] = self._interaction_users.get(interaction_id)
             self.session.log("💬", f"interaction reply → message #{stored['index']}", kind="action",
@@ -2846,7 +2866,7 @@ class NodeProjectRuntime:
                     if "embeds" in payload:
                         changes["embeds"] = self._embeds(payload)
                     if "components" in payload:
-                        changes["view"] = _revive_classic_view(payload["components"])
+                        changes.update(_wire_view_kwargs(payload["components"], payload.get("flags") or 0))
                     self.session.update_message(message_id, **changes)
         elif kind == "interaction_modal":
             interaction_id = str(payload.get("interaction_id"))
@@ -2899,7 +2919,7 @@ class NodeProjectRuntime:
                 if "embeds" in payload:
                     changes["embeds"] = self._embeds(payload)
                 if "components" in payload:
-                    changes["view"] = _revive_classic_view(payload["components"])
+                    changes.update(_wire_view_kwargs(payload["components"], payload.get("flags") or 0))
                 self.session.update_message(message_id, **changes)
         elif kind == "interaction_complete":
             interaction_id = str(payload.get("interaction_id"))
@@ -2935,11 +2955,11 @@ class NodeProjectRuntime:
         return out or None
 
     def _store_outgoing(self, payload: dict) -> dict:
-        view = _revive_classic_view(payload.get("components"))
+        view_kwargs = _wire_view_kwargs(payload.get("components"), payload.get("flags") or 0)
         ephemeral = bool(payload.get("ephemeral"))
         return self.session.add_message(
             channel_id=payload.get("channel_id") or self.session.channel.id, content=payload.get("content"),
-            embeds=self._embeds(payload), view=view, ephemeral=ephemeral,
+            embeds=self._embeds(payload), **view_kwargs, ephemeral=ephemeral,
             ephemeral_user_id=payload.get("ephemeral_user_id") or self.session.active_user.id if ephemeral else None,
         )
 

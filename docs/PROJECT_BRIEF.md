@@ -76,7 +76,7 @@ Inspect the resulting messages and console events
 - Readable permission-denial diagnostics that identify the existing resolution step that rejected an operation.
 - A runtime **State inspector** in the console pane showing the active user, bot, channel, counts, users, channels, current permission results, and recent event snapshot.
 - **Events** and **Actions** inspector tabs showing structured runtime entries; selecting an entry reveals its details and simulated API operation arguments, including missing, denied, blocked, and unanswered attempts. Expanded details remain visible while the session refreshes.
-- Local script and scenario libraries, saved design projects, a replayable single-session scenario runner, and mock runtime stress coverage.
+- Local script and scenario libraries, saved design projects, a visual flow editor that generates validated discord.py under `scripts/flows/`, a replayable single-session scenario runner, and mock runtime stress coverage. A standalone Run stops a hosted bot in the same session first.
 - Canonical project-state validation before design loading, saving, code generation, and runtime use.
 - A desktop-first Discord-like shell with local-simulation labeling, an informational online member rail, channel topic/header treatment, persisted Comfortable/Compact and Cozy/Compact display settings, incremental message rendering, short interaction motion, and reduced-motion support.
 - Optional Discord identity sign-in through the server-side OAuth2 authorization-code flow; it requests only `identify` and does not connect the simulator to Discord.
