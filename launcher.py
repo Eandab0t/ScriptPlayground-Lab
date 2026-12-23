@@ -136,10 +136,16 @@ async def run(port: int, data_dir: Path | None = None) -> int:
         app["scriptplayground_browser_started"] = asyncio.get_running_loop().time()
         browser_process = await asyncio.to_thread(_launch_browser, url)
         if browser_process is not None:
+            # The browser child exiting only triggers the default-browser fallback;
+            # it must not end this wait. Shutdown is controlled by the UI-presence
+            # watcher (or a signal), so a fallback browser still finds a live server.
             tasks.append(asyncio.create_task(_wait_for_browser_exit(browser_process, app)))
-        tasks.append(asyncio.create_task(stop.wait()))
-        tasks.append(asyncio.create_task(app[server._DESKTOP_SHUTDOWN_REQUESTED].wait()))
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        wake = [
+            asyncio.create_task(stop.wait()),
+            asyncio.create_task(app[server._DESKTOP_SHUTDOWN_REQUESTED].wait()),
+        ]
+        tasks.extend(wake)
+        await asyncio.wait(wake, return_when=asyncio.FIRST_COMPLETED)
         return 0
     finally:
         stop.set()

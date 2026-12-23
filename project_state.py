@@ -14,8 +14,11 @@ from scriptplayground.components.schema import (
     BUTTON,
     CHANNEL_TYPES,
     MESSAGE_SELECT_TYPES,
+    SECTION,
     SELECT_OPTIONS_MAX,
     SELECT_OPTIONS_MIN,
+    TEXT_DISPLAY,
+    THUMBNAIL,
 )
 
 COMPONENT_TYPES = BUILDER_SUPPORTED_TYPES  # historical name
@@ -42,6 +45,8 @@ def _validate_node(node: object, path: str) -> None:
         raise ValueError(f"{path}.type is not a supported component type")
     if kind == ACTION_ROW:
         _validate_action_row(node, path)
+    elif kind == SECTION:
+        _validate_section(node, path)
     else:
         _validate_custom_id(node, path)
         if kind in MESSAGE_SELECT_TYPES:
@@ -79,6 +84,22 @@ def _validate_action_row(node: dict, path: str) -> None:
         raise ValueError(f"{path} may contain at most five buttons")
     for index, child in enumerate(children):
         _validate_node(child, f"{path}.components[{index}]")
+
+
+def _validate_section(node: dict, path: str) -> None:
+    children = node.get("components") or []
+    if not children:
+        raise ValueError(f"{path} must contain at least one text display component")
+    if len(children) > 3:
+        raise ValueError(f"{path} may contain at most three text display components")
+    if any(not isinstance(child, dict) or child.get("type") != TEXT_DISPLAY for child in children):
+        raise ValueError(f"{path} may contain only text display components")
+    accessory = node.get("accessory")
+    if accessory is not None:
+        if not isinstance(accessory, dict):
+            raise TypeError(f"{path}.accessory must be an object")
+        if accessory.get("type") not in (THUMBNAIL, BUTTON):
+            raise ValueError(f"{path}.accessory must be a thumbnail or a button")
 
 
 def _validate_custom_id(node: dict, path: str) -> None:

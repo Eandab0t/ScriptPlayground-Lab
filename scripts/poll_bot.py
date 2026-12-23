@@ -6,12 +6,19 @@ between clicks because handlers share the script's namespace; they reset on
 each Run).
 """
 
+import re
+
 import discord
+
+_VOTE_LINE = re.compile(r"^(?:\*\*)?(\d+)\.(?:\*\*)?\s+(.*?)\s+—\s+(\d+) votes?$")
 
 
 @discord.app_commands.command(name="poll", description="Create a live poll")
 async def poll(interaction: discord.Interaction, question: str, options: str = "Yes,No"):
-    opts = [o.strip() for o in options.split(",") if o.strip()][:5]
+    # Options are shown one per line and parsed back on each vote: collapse
+    # whitespace so a newline cannot split an option across two lines.
+    opts = [" ".join(o.split()) for o in options.split(",")]
+    opts = [o for o in opts if o][:5]
     if len(opts) < 2:
         await interaction.response.send_message("Give me at least two options.", ephemeral=True)
         return
@@ -39,13 +46,16 @@ async def on_click(interaction, custom_id, values):
     lines = []
     total = 0
     for line in embed.description.split("\n"):
-        num, rest = line.split(".", 1)
-        idx = int(num.replace("*", ""))
-        label = rest.split("—")[0].strip()
-        count = int(rest.split("—")[1].strip().split()[0])
+        match = _VOTE_LINE.match(line)
+        if match is None:
+            lines.append(line)
+            continue
+        idx = int(match.group(1))
+        label = match.group(2).strip()
+        count = int(match.group(3))
         count += 1 if idx == picked else 0
         total += count
-        lines.append(f"{num.replace('*', '')}. {label} — {count} vote{'s' if count != 1 else ''}")
+        lines.append(f"**{idx}.** {label} — {count} vote{'s' if count != 1 else ''}")
     embed.description = "\n".join(lines)
     embed.set_footer(text=f"Total: {total}")
     await interaction.response.edit_message(embed=embed)
