@@ -978,6 +978,95 @@ def _v2_item_to_json(item) -> dict:
     return {"v2": "unknown", "label": _label_of(item) or name}
 
 
+_WIRE_V2_TYPES = {9, 10, 11, 12, 13, 14, 17}
+_WIRE_SELECT_KINDS = {3: "select", 5: "user_select", 6: "role_select",
+                      7: "mentionable_select", 8: "channel_select"}
+
+
+def _is_v2_components(components) -> bool:
+    """True when wire components use Components V2 layout types."""
+    return any(isinstance(item, dict) and item.get("type") in _WIRE_V2_TYPES
+               for item in (components or []))
+
+
+def _wire_emoji(value) -> str | None:
+    if not isinstance(value, dict):
+        return None
+    if value.get("id"):
+        return f":{value.get('name') or ''}:"
+    return value.get("name") or None
+
+
+def _wire_media_url(node: dict, key: str) -> str:
+    source = node.get(key) or node.get("media")
+    if not isinstance(source, dict):
+        return ""
+    return str(source.get("url") or "")
+
+
+def _wire_item_to_json(node: dict) -> dict:
+    kind = node.get("type")
+    if kind == 2:
+        return {"kind": "button", "row": 0, "custom_id": node.get("custom_id"),
+                "label": node.get("label"), "style": int(node.get("style") or 1),
+                "disabled": bool(node.get("disabled")), "emoji": _wire_emoji(node.get("emoji")),
+                "url": node.get("url")}
+    if kind in _WIRE_SELECT_KINDS:
+        return {"kind": _WIRE_SELECT_KINDS[kind], "row": 0, "custom_id": node.get("custom_id"),
+                "placeholder": node.get("placeholder"),
+                "min_values": node.get("min_values"), "max_values": node.get("max_values"),
+                "disabled": bool(node.get("disabled")),
+                "options": [{"label": option.get("label"), "value": option.get("value"),
+                             "description": option.get("description"),
+                             "emoji": _wire_emoji(option.get("emoji"))}
+                            for option in node.get("options") or [] if isinstance(option, dict)]}
+    return {"kind": "unknown", "label": node.get("label") or str(kind)}
+
+
+def _wire_v2_item_to_json(node: dict) -> dict:
+    kind = node.get("type")
+    if kind == 17:
+        return {"v2": "container", "accent_color": node.get("accent_color"),
+                "spoiler": bool(node.get("spoiler")),
+                "children": [_wire_v2_item_to_json(child)
+                             for child in node.get("components") or [] if isinstance(child, dict)]}
+    if kind == 9:
+        accessory = node.get("accessory")
+        return {"v2": "section",
+                "children": [_wire_v2_item_to_json(child)
+                             for child in node.get("components") or [] if isinstance(child, dict)],
+                "accessory": _wire_v2_item_to_json(accessory) if isinstance(accessory, dict) else None}
+    if kind == 10:
+        return {"v2": "text", "content": str(node.get("content") or "")}
+    if kind == 11:
+        return {"v2": "thumbnail", "url": _wire_media_url(node, "media"),
+                "description": node.get("description"), "spoiler": bool(node.get("spoiler"))}
+    if kind == 12:
+        return {"v2": "gallery", "items": [
+            {"url": _wire_media_url(item, "media"), "description": item.get("description"),
+             "spoiler": bool(item.get("spoiler"))}
+            for item in node.get("items") or [] if isinstance(item, dict)
+        ]}
+    if kind == 13:
+        return {"v2": "file", "url": _wire_media_url(node, "file"),
+                "spoiler": bool(node.get("spoiler"))}
+    if kind == 14:
+        return {"v2": "separator", "visible": node.get("divider") is not False,
+                "spacing": node.get("spacing")}
+    if kind == 1:
+        return {"v2": "actionrow", "children": [_wire_item_to_json(child)
+                                                for child in node.get("components") or []
+                                                if isinstance(child, dict)]}
+    return _wire_item_to_json(node)
+
+
+def _wire_components_to_v2(components) -> list[dict] | None:
+    """Convert a REST Components V2 payload into the session's v2 tree."""
+    if not components:
+        return None
+    return [_wire_v2_item_to_json(item) for item in components if isinstance(item, dict)]
+
+
 # Discord payload limits (developers/resources/message#embed-object-embed-limits
 # and developers/components/reference in discord-api-docs). The mock rejects
 # payloads the real API would reject with 400 Invalid Form Body (code 50035).
@@ -1375,7 +1464,10 @@ class Session:
         author_obj = author if isinstance(author, MockMember) else None
         command_chip = self.pending_command if author.bot else None
         channel_key = str(kwargs.get("channel_id") or self.channel.id)
-        classic, v2 = _stash_view(kwargs.get("view"))
+        if kwargs.get("wire_components") is not None:
+            classic, v2 = None, _wire_components_to_v2(kwargs.get("wire_components"))
+        else:
+            classic, v2 = _stash_view(kwargs.get("view"))
         msg = {
             "id": mid,
             "index": len(self.order) + 1,
@@ -1423,7 +1515,10 @@ class Session:
         embeds = _embeds_to_json(kwargs)
         if kwargs.get("embed") is not None or kwargs.get("embeds") is not None:
             msg["embeds"] = embeds
-        if "view" in kwargs:
+        if "wire_components" in kwargs:
+            msg["components"], msg["v2"] = None, _wire_components_to_v2(kwargs.get("wire_components"))
+            msg["view_obj"] = None
+        elif "view" in kwargs:
             classic, v2 = _stash_view(kwargs.get("view"))
             msg["components"], msg["v2"] = classic, v2
             msg["view_obj"] = kwargs.get("view")

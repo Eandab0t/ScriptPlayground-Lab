@@ -19,6 +19,7 @@ Write and run ordinary `discord.py` or `discord.js` code, preview embeds and Com
 - **Discord.js workspaces** — run supported JavaScript bot folders through a bundled Node shim
 - **Interactive UI preview** — embeds, Components V2, buttons, selects, modals, attachments, and slash commands
 - **Scenario replay** — run repeatable JSON sequences for messages and interactions
+- **Visual flows** — build JSON flows and generate runnable discord.py with the Flows tab
 - **Desktop shell** — native Electron window with tray and notification support
 - **DiscordEmbeder** — vendored visual Components V2 design builder
 - **Environment inspection** — discover workspace dotenv files and redact secret values
@@ -120,6 +121,8 @@ ScriptPlayground detects `commands.Bot`, `discord.Client`, and `bot.run(...)` us
 
 The bot runs in an isolated worker process with its own event loop and filesystem sandbox. Discord gateway and REST traffic is intercepted; bot code never sends live traffic to Discord.
 
+A new **Run** replaces the session's previous runtime. A standalone editor Run stops a hosted bot first and records the replacement in the console.
+
 ### Script Mode
 
 Script Mode is intended for fast UI and interaction prototyping:
@@ -217,6 +220,19 @@ Supported actions include messages, component clicks, modal submissions, slash c
 
 Replay uses the current session's handlers and appends steps to the live timeline; it does not reset existing state.
 
+## Visual Flows
+
+Open the **Flows** tab to build a flow from nodes and save it to `scripts/flows/` as a `.flow.json` file. A flow needs exactly one trigger (`slash_command` or `button_interaction`). Actions are `send_message`, `reply`, `send_design`, `log`, and `check_condition`.
+
+**Generate Python** produces standalone discord.py. **Insert into Code** puts that source in the editor, where Run uses the normal runtime. Generated rules:
+
+- `send_design` requires a saved design name. Each distinct design gets its own `build_view_N()` function.
+- `check_condition` compares the clicked `custom_id` and works only with a `button_interaction` trigger. A condition can have a true branch, a false branch, or both.
+- The first message uses `interaction.response.send_message`; later messages in the same flow use `interaction.followup.send`.
+- An edge branch value must be `true` or `false`.
+
+Saved flows are listed from the server. Changing the flow or generating again clears the previous generated source.
+
 ## Script Library
 
 The editor library loads Python files from `scripts/`:
@@ -227,7 +243,7 @@ The editor library loads Python files from `scripts/`:
 | `poll_bot` | Interactive `/poll` command |
 | `ticket_panel` | Ticket channel buttons and lifecycle |
 
-The **Blocks** editor generates starter discord.py code for text, embeds, and a button. **Save** and **Load** manage local Python scripts, designs, and scenarios through the server.
+The **Blocks** editor generates starter discord.py code for text, embeds, and a button. **Save** and **Load** manage local Python scripts, designs, and scenarios through the server. The selected library script is remembered across reloads, so Save and Delete keep targeting that script.
 
 ## Optional Discord Sign-In
 
@@ -309,6 +325,7 @@ In source mode, data is stored beside the checkout:
 scripts/       saved Python scripts
 scripts/scenarios/  saved scenarios
 scripts/designs/    saved Components V2 designs
+scripts/flows/      saved visual flows
 bots/          connected bot workspaces
 ```
 

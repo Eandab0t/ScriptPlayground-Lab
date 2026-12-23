@@ -2632,6 +2632,91 @@ async def test_generated_design_flow_executes_in_simulator():
     assert message and message["v2"] and message["v2"][0]["children"]
 
 
+def test_flow_validation_rejects_unsupported_conditions_and_missing_designs():
+    import main as server
+
+    slash_with_condition = {"version": 1, "nodes": [
+        {"id": "cmd", "type": "slash_command", "config": {"name": "ticket"}},
+        {"id": "check", "type": "check_condition", "config": {"equals": "ticket"}},
+    ], "edges": [{"source": "cmd", "target": "check"}]}
+    with pytest.raises(ValueError, match="button_interaction trigger"):
+        server._validate_flow(slash_with_condition)
+    missing_design = {"version": 1, "nodes": [
+        {"id": "cmd", "type": "slash_command", "config": {"name": "ticket"}},
+        {"id": "design", "type": "send_design", "config": {}},
+    ], "edges": [{"source": "cmd", "target": "design"}]}
+    with pytest.raises(ValueError, match="send_design needs a design"):
+        server._validate_flow(missing_design)
+    bad_branch = {"version": 1, "nodes": [
+        {"id": "button", "type": "button_interaction", "config": {"custom_id": "go"}},
+        {"id": "reply", "type": "reply", "config": {"content": "hi"}},
+    ], "edges": [{"source": "button", "target": "reply", "when": "sometimes"}]}
+    with pytest.raises(ValueError, match="true or false"):
+        server._validate_flow(bad_branch)
+    cycle = {"version": 1, "nodes": [
+        {"id": "button", "type": "button_interaction", "config": {"custom_id": "go"}},
+        {"id": "check", "type": "check_condition", "config": {"equals": "go\n"}},
+    ], "edges": [{"source": "button", "target": "check"},
+                 {"source": "check", "target": "button", "when": "true"}]}
+    compile(server._flow_python(server._validate_flow(cycle)), "<generated-cycle>", "exec")
+
+
+async def test_button_flow_false_branch_and_followups_execute():
+    import main as server
+
+    flow = {"version": 1, "nodes": [
+        {"id": "button", "type": "button_interaction", "config": {"custom_id": "go"}},
+        {"id": "check", "type": "check_condition", "config": {"equals": "other"}},
+        {"id": "first", "type": "reply", "config": {"content": "first reply"}},
+        {"id": "second", "type": "send_message", "config": {"content": "second reply"}},
+    ], "edges": [
+        {"source": "button", "target": "check"},
+        {"source": "check", "target": "first", "when": "false"},
+        {"source": "first", "target": "second"},
+    ]}
+    code = server._flow_python(server._validate_flow(flow))
+    compile(code, "<generated-flow>", "exec")
+    code += """
+
+async def main():
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(label="Go", custom_id="go"))
+    await send(view=view)
+"""
+    session = Session("generated-flow-branches")
+    await run_script(session, code)
+    await dispatch_click(session, session.order[-1], "go", [])
+    contents = [message["content"] for message in session.messages.values()]
+    assert contents.count("first reply") == 1
+    assert contents.count("second reply") == 1
+
+
+async def test_flow_with_two_designs_generates_and_sends_each_view(tmp_path, monkeypatch):
+    import main as server
+
+    monkeypatch.setattr(server, "DATA_DIR", tmp_path)
+    designs = tmp_path / "designs"
+    designs.mkdir()
+    for name, text in (("First", "First design"), ("Second", "Second design")):
+        (designs / f"{name}.discordv2proj.json").write_text(json.dumps({
+            "version": 1, "tree": [{"type": 10, "content": text}],
+        }), encoding="utf-8")
+    flow = {"version": 1, "nodes": [
+        {"id": "cmd", "type": "slash_command", "config": {"name": "show"}},
+        {"id": "one", "type": "send_design", "config": {"design": "First"}},
+        {"id": "two", "type": "send_design", "config": {"design": "Second"}},
+    ], "edges": [{"source": "cmd", "target": "one"}, {"source": "one", "target": "two"}]}
+    code = server._flow_python(server._validate_flow(flow))
+    assert "def build_view()" in code and "def build_view_2()" in code
+    assert "await interaction.response.send_message(view=build_view())" in code
+    assert "await interaction.followup.send(view=build_view_2())" in code
+    session = Session("generated-two-designs")
+    await run_script(session, code)
+    await dispatch_command(session, "show", {})
+    rendered = json.dumps(session.messages, default=str)
+    assert "First design" in rendered and "Second design" in rendered
+
+
 async def test_bridge_design_to_code():
     import bridge
 
@@ -3464,6 +3549,53 @@ async def test_message_payload_includes_reactions_and_references():
         s.close()
 
 
+async def test_hosted_bot_v2_wire_components_render_in_state():
+    """A hosted discord.py bot's LayoutView response must not be stored blank."""
+    import bot_runtime
+
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(
+        discord.ui.TextDisplay("hosted hello"),
+        discord.ui.Section(discord.ui.TextDisplay("details"),
+                           accessory=discord.ui.Thumbnail("https://x/y.png")),
+        discord.ui.ActionRow(
+            discord.ui.Button(label="Go", style=discord.ButtonStyle.success, custom_id="go")),
+        discord.ui.Separator(visible=False),
+        discord.ui.MediaGallery(discord.MediaGalleryItem("https://x/g.png")),
+        discord.ui.File("attachment://x.png", spoiler=True),
+        accent_colour=0x5865f2, spoiler=True,
+    ))
+    session = Session("hosted-v2")
+    try:
+        runtime = bot_runtime.ProjectRuntime.__new__(bot_runtime.ProjectRuntime)
+        runtime.session = session
+        runtime.bot = None
+        transport = bot_runtime.ProjectTransport.__new__(bot_runtime.ProjectTransport)
+        transport.runtime = runtime
+        stored = transport._store(session.channel, {
+            "content": "", "components": view.to_components(), "flags": 1 << 15,
+        })
+        assert stored["v2"] and stored["v2"][0]["v2"] == "container"
+        root = stored["v2"][0]
+        assert root["accent_color"] == 0x5865F2 and root["spoiler"] is True
+        kinds = [child.get("v2") or child.get("kind") for child in root["children"]]
+        assert kinds == ["text", "section", "actionrow", "separator", "gallery", "file"], kinds
+        assert root["children"][0]["content"] == "hosted hello"
+        assert root["children"][1]["accessory"]["url"] == "https://x/y.png"
+        assert root["children"][2]["children"][0]["custom_id"] == "go"
+        assert root["children"][3]["visible"] is False
+        assert root["children"][4]["items"][0]["url"] == "https://x/g.png"
+        assert root["children"][5]["url"] == "attachment://x.png"
+        classic = transport._store(session.channel, {
+            "content": "classic",
+            "components": [{"type": 1, "components": [
+                {"type": 2, "style": 1, "label": "Hi", "custom_id": "hi"}]}],
+        })
+        assert classic["v2"] is None and classic["components"][0]["custom_id"] == "hi"
+    finally:
+        session.close()
+
+
 async def _drain_event_tasks(server, timeout: float = 2.0) -> None:
     """Wait until fire-and-notify event tasks finish (they hop threads)."""
     import time
@@ -3564,6 +3696,43 @@ async def test_typing_state_expires_on_its_own() -> None:
     # an emptied window is dropped rather than left behind as an empty dict
     assert s.active_typing() == []
     assert s.typing_users == {}
+
+
+async def test_standalone_run_replaces_a_hosted_bot() -> None:
+    """A Run on the editor buffer stops the hosted bot and drops its cached world."""
+    import main as server
+
+    class FakeRuntime:
+        def __init__(self) -> None:
+            self.stopped = False
+
+        async def shutdown(self) -> None:
+            self.stopped = True
+
+    sid = "standalone-after-bot"
+    session = Session(sid)
+    runtime = FakeRuntime()
+    server.SESSIONS[sid] = session
+    server.RUNTIMES[sid] = runtime
+    session._project_state = {"ok": True, "messages": [{"id": "m-bot", "content": "bot message"}]}
+    original_run_script = server.run_script
+
+    async def fake_run_script(_session, code, **_kwargs):
+        return {"ok": True, "ms": 1.0}
+
+    server.run_script = fake_run_script
+    try:
+        response = await server.run_code(_FakeReq(match={"sid": sid}, body={"code": "x = 1\n"}))
+        assert response.status == 200
+        assert runtime.stopped, "the hosted runtime was not shut down"
+        assert session._project_state is None
+        assert all(msg.get("content") != "bot message" for msg in server.state(session)["messages"])
+        assert any("stopped the hosted bot" in event["text"] for event in session.events)
+    finally:
+        server.run_script = original_run_script
+        server.RUNTIMES.pop(sid, None)
+        server.SESSIONS.pop(sid, None)
+        session.close()
 
 
 if __name__ == "__main__":

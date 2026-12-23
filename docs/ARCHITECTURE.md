@@ -101,6 +101,7 @@ MockChannel operation or interaction metadata
 - `state(session)` derives the State inspector's active-user and bot permission summaries from `MockChannel.permission_check()`; the UI does not calculate permissions independently.
 - Saved designs are JSON files under `scripts/designs/`; saved version-1 scenarios are JSON files under `scripts/scenarios/` and replay through the current session's message/click/submit/command dispatch functions. They add no second event store or runtime. Bridge fixtures live under `tests/fixtures/bridge_roundtrip/`.
 - Saved scripts are Python files under `scripts/`.
+- Saved visual flows are JSON graphs under `scripts/flows/`. `main.py` validates them and generates standalone discord.py; a `send_design` node resolves its design at generation time, and `check_condition` nodes are limited to button triggers.
 - Connected bot workspaces are under `bots/`.
 - Test logs and compiler output belong under `.test-artifacts/` and must not be committed.
 

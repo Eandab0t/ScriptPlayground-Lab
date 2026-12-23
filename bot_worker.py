@@ -96,6 +96,10 @@ class WorkerSession:
         state = pg_state(self.session)
         commands = self.runtime.commands_payload()
         state["commands"] = commands  # synced app commands live on the runtime, not the session
+        status = self.runtime.status()
+        # The mock-script runtime reports itself through session.env; a hosted bot
+        # runs through the runtime instead, so carry its real readiness here.
+        state["running"] = bool(status.get("ready"))
         payload: dict = {
             "type": "state",
             "ok": ok,
@@ -105,7 +109,7 @@ class WorkerSession:
             # the runtime copies the sandbox once more; the server deletes this
             # one too (the worker may be killed before it can clean up)
             "inner_sandbox": str(self.runtime.sandbox),
-            "status": self.runtime.status(),
+            "status": status,
             "worker_pid": os.getpid(),
         }
         if error is not None:

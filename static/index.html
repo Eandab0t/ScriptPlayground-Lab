@@ -1140,7 +1140,7 @@
 "use strict";
 const $ = (sel) => document.querySelector(sel);
 const timeline = $("#timeline"), consoleBody = $("#console-body"), inspector = $("#inspector");
-let studioView = "code", pendingGeneratedCode = "";
+let studioView = "code", pendingGeneratedCode = "", flowGeneratedCode = "";
 const FLOW_DEFAULT = { version: 1, name: "ticket-flow", nodes: [
   { id: "event-1", type: "slash_command", x: 70, y: 90, config: { name: "ticket", description: "Open a ticket" } },
   { id: "action-1", type: "send_message", x: 330, y: 90, config: { content: "Thanks — a ticket panel is ready." } },
@@ -1249,7 +1249,7 @@ async function boot() {
 }
 function flushLocalState() {
   if (legacyDraftPending || (workspaceRestorePending && !workspaceBootReady)) {
-    if (savedCode !== null) localStorage.setItem("pg-code", savedCode);
+    if (legacyDraftCode !== null) localStorage.setItem("pg-code", legacyDraftCode);
   } else {
     localStorage.setItem("pg-code", $("#code").value);
     localStorage.setItem(PG_CODE_CONTEXT_KEY,
@@ -1485,9 +1485,10 @@ function render(st) {
   }
   consoleBody.scrollTop = consoleBody.scrollHeight;
   if (st.last_run && (!activeWorkspace || !st.last_run.ok)) {
+    const failedSource = lastRunSource || (activeWorkspace ? `${activeWorkspace} (saved project)` : "editor");
     $("#run-stats").textContent = st.last_run.ok
       ? `— ${st.last_run.ms.toFixed(0)} ms`
-      : `— hosted bot error · ${st.last_run.exception?.type || "error"} · ${activeWorkspace || "editor"}`;
+      : `— error in ${failedSource} · ${st.last_run.exception?.type || "error"}`;
   }
 }
 
@@ -2887,13 +2888,15 @@ function updateFlowTargets() { const select = $("#flow-connect-target"); select.
 $("#flow-connect").onclick = () => { const target = $("#flow-connect-target").value; const source = flowNode(selectedFlowNode); const when = source?.type === "check_condition" ? $("#flow-connect-when").value : ""; if (selectedFlowNode && target && !flowState.edges.some((edge) => edge.source === selectedFlowNode && edge.target === target && (edge.when || "") === when)) flowState.edges.push({ source: selectedFlowNode, target, ...(when ? { when } : {}) }); renderFlow(); };
 $("#flow-delete").onclick = () => { if (!selectedFlowNode) return; flowState.nodes = flowState.nodes.filter((node) => node.id !== selectedFlowNode); flowState.edges = flowState.edges.filter((edge) => edge.source !== selectedFlowNode && edge.target !== selectedFlowNode); selectedFlowNode = null; $("#flow-property-form").hidden = true; $("#flow-property-empty").hidden = false; renderFlow(); };
 document.querySelectorAll("[data-flow-type]").forEach((button) => button.onclick = () => { const type = button.dataset.flowType; const id = `${type}-${Date.now()}`; const config = type === "button_interaction" ? { custom_id: "ticket:create" } : type === "check_condition" ? { equals: "ticket:create" } : type === "reply" ? { content: "Ticket created." } : {}; flowState.nodes.push({ id, type, x: 70 + flowState.nodes.length * 30, y: 220 + flowState.nodes.length * 20, config }); renderFlow(); selectFlowNode(id); });
-function resetFlow() { flowState = structuredClone(FLOW_DEFAULT); selectedFlowNode = null; $("#flow-name").value = flowState.name; $("#flow-code").value = ""; renderFlow(); }
+function clearFlowSelection() { selectedFlowNode = null; $("#flow-property-form").hidden = true; $("#flow-property-empty").hidden = false; }
+function clearFlowOutput() { flowGeneratedCode = ""; $("#flow-code").value = ""; $("#flow-insert").disabled = true; $("#flow-status").textContent = ""; }
+function resetFlow() { flowState = structuredClone(FLOW_DEFAULT); clearFlowSelection(); clearFlowOutput(); $("#flow-name").value = flowState.name; renderFlow(); }
 async function loadFlows(selected = "") { const response = await fetch("/api/flows"); if (!response.ok) return; const data = await response.json(); const select = $("#flow-select"); select.replaceChildren(new Option("New flow", ""), ...data.flows.map((flow) => new Option(`${flow.name} (${flow.nodes} nodes)`, flow.name))); if (selected) select.value = selected; }
-$("#flow-select").onchange = async () => { const name = $("#flow-select").value; if (!name) return resetFlow(); const response = await fetch(`/api/flows/${encodeURIComponent(name)}`); if (!response.ok) return pgAlert("Could not load flow."); flowState = await response.json(); $("#flow-name").value = name; renderFlow(); };
+$("#flow-select").onchange = async () => { const name = $("#flow-select").value; if (!name) return resetFlow(); const response = await fetch(`/api/flows/${encodeURIComponent(name)}`); if (!response.ok) return pgAlert("Could not load flow."); flowState = await response.json(); clearFlowSelection(); clearFlowOutput(); $("#flow-name").value = name; renderFlow(); };
 $("#flow-new").onclick = resetFlow;
 $("#flow-save").onclick = async () => { const name = $("#flow-name").value.trim() || "ticket-flow"; flowState.name = name; const response = await fetch("/api/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, flow: flowState }) }); const data = await response.json(); if (!response.ok || !data.ok) return pgAlert(data.error || "Flow save failed."); await loadFlows(name); $("#flow-status").textContent = `saved ${name}`; };
-$("#flow-generate").onclick = async () => { const response = await fetch("/api/flows/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ flow: flowState }) }); const data = await response.json(); if (!response.ok || !data.ok) return pgAlert(data.error || "Flow generation failed."); pendingGeneratedCode = data.code; $("#flow-code").value = data.code; $("#flow-insert").disabled = false; $("#flow-status").textContent = "Python generated"; };
-$("#flow-insert").onclick = () => { if (!pendingGeneratedCode || !confirmWorkspaceReplacement("inserting generated flow code")) return; clearWorkspacePersistence(); activeWorkspace = null; activeEntry = "bot.py"; workspaceBaseline = null; $("#workspace-select").value = ""; updateWorkspaceFiles([]); loadedScript = null; $("#code").value = pendingGeneratedCode; persistEditorCode(); syncWorkspaceUI(); setStudioView("code"); $("#run-stats").textContent = "— generated flow inserted into standalone editor"; };
+$("#flow-generate").onclick = async () => { const response = await fetch("/api/flows/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ flow: flowState }) }); const data = await response.json(); if (!response.ok || !data.ok) { clearFlowOutput(); return pgAlert(data.error || "Flow generation failed."); } flowGeneratedCode = data.code; $("#flow-code").value = data.code; $("#flow-insert").disabled = false; $("#flow-status").textContent = "Python generated"; };
+$("#flow-insert").onclick = () => { if (!flowGeneratedCode || !confirmWorkspaceReplacement("inserting generated flow code")) return; clearWorkspacePersistence(); activeWorkspace = null; activeEntry = "bot.py"; workspaceBaseline = null; $("#workspace-select").value = ""; updateWorkspaceFiles([]); loadedScript = null; localStorage.removeItem(PG_SCRIPT_KEY); $("#code").value = flowGeneratedCode; persistEditorCode(); syncWorkspaceUI(); setStudioView("code"); $("#run-stats").textContent = "— generated flow inserted into standalone editor"; };
 async function loadDesignOptions() { const response = await fetch("/api/designs"); if (!response.ok) return; const data = await response.json(); const select = $("#flow-prop-design"); const current = select.value; select.replaceChildren(new Option("Choose a saved design", ""), ...data.designs.map((design) => new Option(design.project, design.name))); select.value = current; }
 async function loadDesigns(selected = "") { const response = await fetch("/api/designs"); if (!response.ok) return; const data = await response.json(); const select = $("#design-select"); select.replaceChildren(new Option("Choose a design", ""), ...data.designs.map((design) => new Option(design.project, design.name))); if (selected) select.value = selected; if (select.value) selectDesign(select.value); }
 let designFrameReady = false, designFramePending = null;
@@ -2905,7 +2908,7 @@ $("#design-new").onclick = () => { const name = prompt("Design name", "ticket-pa
 $("#design-duplicate").onclick = async () => { if (!window.currentDesign) return pgAlert("Choose a design first."); const name = prompt("Copy name", `${window.currentDesign.metadata?.name || "design"}-copy`); if (!name) return; const response = await fetch("/api/designs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, design: window.currentDesign }) }); const data = await response.json(); if (!response.ok || !data.ok) return pgAlert(data.error || "Design save failed."); await loadDesigns(name); };
 $("#design-export").onclick = () => { if (!window.currentDesign) return pgAlert("Choose a design first."); const blob = new Blob([JSON.stringify(window.currentDesign, null, 2)], { type: "application/json" }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `${window.currentDesign.metadata?.name || "design"}.discordv2proj.json`; link.click(); URL.revokeObjectURL(link.href); };
 window.addEventListener("message", (event) => { if (event.origin !== location.origin || event.data?.type !== "scriptplayground:design-generated") return; window.currentDesign = event.data.design; pendingGeneratedCode = event.data.code || ""; $("#design-code").value = pendingGeneratedCode; $("#design-output").classList.add("open"); $("#design-status").textContent = `generated ${event.data.name || "design"} — review before inserting`; loadDesigns(event.data.name || ""); });
-$("#design-insert").onclick = () => { if (!pendingGeneratedCode || !confirmWorkspaceReplacement("inserting generated design code")) return; clearWorkspacePersistence(); activeWorkspace = null; activeEntry = "bot.py"; workspaceBaseline = null; $("#workspace-select").value = ""; updateWorkspaceFiles([]); loadedScript = null; $("#code").value = pendingGeneratedCode; persistEditorCode(); syncWorkspaceUI(); setStudioView("code"); $("#run-stats").textContent = "— generated design inserted into standalone editor"; };
+$("#design-insert").onclick = () => { if (!pendingGeneratedCode || !confirmWorkspaceReplacement("inserting generated design code")) return; clearWorkspacePersistence(); activeWorkspace = null; activeEntry = "bot.py"; workspaceBaseline = null; $("#workspace-select").value = ""; updateWorkspaceFiles([]); loadedScript = null; localStorage.removeItem(PG_SCRIPT_KEY); $("#code").value = pendingGeneratedCode; persistEditorCode(); syncWorkspaceUI(); setStudioView("code"); $("#run-stats").textContent = "— generated design inserted into standalone editor"; };
 $("#design-copy").onclick = () => navigator.clipboard?.writeText(pendingGeneratedCode);
 $("#design-preview").onclick = () => { if (!pendingGeneratedCode) return pgAlert("Generate a design from Embeder first."); setStudioView("simulator"); runRequest(`/api/session/${SID}/run`, { code: pendingGeneratedCode, name: "design-preview" }, "design preview"); };
 $("#design-frame").addEventListener("load", () => { designFrameReady = true; if (designFramePending) { const message = designFramePending; designFramePending = null; $("#design-frame").contentWindow?.postMessage(message, location.origin); } });
@@ -2913,6 +2916,7 @@ $("#design-frame").addEventListener("load", () => { designFrameReady = true; if 
 /* editor */
 const WORKSPACE_STATE_KEY = "pg-workspace-state";
 const PG_CODE_CONTEXT_KEY = "pg-code-context";
+const PG_SCRIPT_KEY = "pg-loaded-script";
 let activeWorkspace = null;
 let activeEntry = "bot.py";
 let workspaceBaseline = null;
@@ -3046,6 +3050,8 @@ function syncWorkspaceUI() {
   $("#btn-run-file").title = dirty
     ? "Run the unsaved editor buffer; it will not be written to disk"
     : "Run the active editor buffer without saving";
+  if (connected || legacyDraftPending) localStorage.removeItem(PG_SCRIPT_KEY);
+  else if (loadedScript) localStorage.setItem(PG_SCRIPT_KEY, loadedScript);
 }
 
 function resolveLegacyDraft(choice) {
@@ -3336,11 +3342,12 @@ async function runRequest(url, payload, source) {
     const failedRun = data.last_run?.exception && !data.last_run.ok ? data.last_run : null;
     if (failedRun) {
       showProblems = true;
-      const failureLabel = res.ok && data.ok ? "hosted bot error" : "hosted bot startup failed";
-      statusText = `— ${failureLabel} · ${failedRun.exception.type || "error"} · ${failedRun.exception.workspace || activeWorkspace}`;
+      statusText = `— error in ${failedRun.exception.workspace || source} · ${failedRun.exception.type || "error"}`;
     } else if (!res.ok || !data.ok) {
       showProblems = typeof data.ms === "number";
-      statusText = `— ${data.error || "Run failed."}`;
+      // Script failures arrive as {ok: false, ms} with no error text; render()
+      // fills the status from the refreshed last_run, so do not overwrite it.
+      statusText = data.error ? `— ${data.error}` : "";
       if (!showProblems) pgAlert(data.error || "Run failed.");
     } else if (data.mode === "project") {
       const status = data.status || {};
@@ -3416,7 +3423,7 @@ $("#btn-restart").onclick = async () => {
 
 /* ---------------- script library ---------------- */
 let loadedScript = null; // which library script is in the editor, if any
-let lastRunSource = "editor";
+let lastRunSource = "";  // where the last Run came from, for failure labels
 
 function pgAlert(message) {
   $("#run-stats").textContent = "— " + message;
@@ -3441,6 +3448,10 @@ async function loadLibrary() {
     sel.appendChild(opt);
   }
   const valid = (n) => n && libScripts.some((s) => s.name === n);
+  // Restore the library script the buffer belongs to, so Save/Delete after a
+  // reload target that script instead of falling back to demo.
+  const stored = localStorage.getItem(PG_SCRIPT_KEY);
+  if (!valid(loadedScript) && localStorage.getItem(WORKSPACE_STATE_KEY) === null && valid(stored)) loadedScript = stored;
   if (!valid(loadedScript)) loadedScript = (libScripts.find((s) => s.main) || libScripts[0] || {}).name || null;
   sel.value = loadedScript || "";
 }
@@ -3632,6 +3643,7 @@ $("#btn-design").onclick = async () => {
   $("#workspace-select").value = "";
   updateWorkspaceFiles([]);
   loadedScript = null;
+  localStorage.removeItem(PG_SCRIPT_KEY);
   persistEditorCode(data.code);
   syncWorkspaceUI();
   $("#run-stats").textContent = "— design imported: " + pick;
@@ -3655,6 +3667,7 @@ window.addEventListener("storage", (e) => {
   $("#workspace-select").value = "";
   updateWorkspaceFiles([]);
   loadedScript = null;
+  localStorage.removeItem(PG_SCRIPT_KEY);
   persistEditorCode(e.newValue);
   syncWorkspaceUI();
   $("#run-stats").textContent = "— design pushed from Embeder";
