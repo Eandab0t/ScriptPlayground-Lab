@@ -2501,6 +2501,29 @@ async def on_click(interaction, custom_id, values):
         nested.close()
 
 
+async def test_bridge_channel_select_codegen():
+    # bridge.py's Channel Select branch (channel_types=[discord.ChannelType...])
+    # has a fixture for validation only (test_components_schema.py rejects an
+    # unknown id) -- no bridge_roundtrip fixture ever ran the generated code,
+    # so a typo in CHANNEL_TYPES's names would only surface as an AttributeError
+    # at runtime, never in CI. Exercise the real codegen -> discord.py path.
+    import bridge
+
+    project = {"version": 1, "tree": [{"type": 1, "components": [
+        {"type": 8, "custom_id": "pick-channel", "channel_types": [0, 2, 15]},
+    ]}]}
+    code = bridge.design_to_code(project)
+    assert "channel_types=[discord.ChannelType.text, discord.ChannelType.voice, discord.ChannelType.forum]" in code
+    s = Session("t-channel-select")
+    try:
+        await run_script(s, code)
+        row = last_msg(s)["v2"][0]
+        assert row["v2"] == "actionrow"
+        assert row["children"][0]["kind"] == "channel_select"
+    finally:
+        s.close()
+
+
 def _check_embeder_vendoring_requires_an_explicit_source():
     project = Path(__file__).resolve().parent.parent
     result = subprocess.run(
